@@ -10,3 +10,5 @@ __pycache__/
 docs/reference/dr999_*
 secrets.yaml
 .esphome/
+.venv/
+firmware/

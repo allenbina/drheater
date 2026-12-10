@@ -9,16 +9,17 @@ for p in range(1, 21):
     if p in (3, 8, 13, 18): LEFT[p] = 'GND'
     else: LEFT[p] = 'GP%d' % gp; gp += 1
 # right side, top to bottom = pins 40 down to 21
-RIGHT = ['VBUS', 'VSYS', 'GND', '3V3_EN', '3V3', 'VREF', 'GP28', 'GND', 'GP27', 'GP26', 'RUN', 'GP22', 'GND',
+# The clone in use prints Vout, Vin, GP23 and GP29 where an official Pico has VBUS, VSYS, 3V3_EN and VREF.
+RIGHT = ['Vout', 'Vin', 'GND', 'GP23', '3V3', 'GP29', 'GP28', 'GND', 'GP27', 'GP26', 'RUN', 'GP22', 'GND',
          'GP21', 'GP20', 'GP19', 'GP18', 'GND', 'GP17', 'GP16']
-USED_R = {40, 38, 25, 24, 23, 22, 21}
+USED_R = {39, 38, 25, 24, 23, 22, 21}
 GOLD, GREY, YEL, ORG, PINK, GRN, BLUE, RED, CYAN, LIME = ('#ffc94d', '#dfe3e8', '#ffe600', '#ff8c1a', '#ff5fd2',
     '#6be36b', '#7fd0ff', '#ff4d4d', '#39e0d0', '#b6ff5c')
 P, Y0 = 82, 520
 Y = lambda r: Y0 + (r - 1) * P
 PIN, A, B, RAIL = 1400, 1310, 1220, 880
 RPIN, RRAIL, KX0, KX1, OUT = 1890, 2270, 2560, 2760, 3060
-W, H = 4660, int(Y(20) + 590)
+W, H = 4720, int(Y(20) + 590)
 im = Image.new('RGB', (W, H), '#15181c'); d = ImageDraw.Draw(im)
 
 def wire(pts, col, w=7):
@@ -37,7 +38,7 @@ def tag(x, y, n, text, col, size=30):
     d.text((x + 68, y), text, font=F(size, False), fill='white', anchor='lm')
 
 d.text((40, 28), 'Full wiring: Pico, buttons, NodeMCU and USB', font=F(62), fill='white')
-d.text((40, 112), 'Pico seen from above, USB port at the top. NodeMCU seen from underneath, USB port at the bottom. Wires that cross are not joined.', font=F(36, False), fill='#c9d1d9')
+d.text((40, 112), 'Pico seen from above, USB port at the top. NodeMCU seen from above, USB port at the bottom. Wires that cross are not joined.', font=F(36, False), fill='#c9d1d9')
 d.text((40, 162), 'Gold dot = solder joint. Numbers match the solder guide.', font=F(36, False), fill=GOLD)
 
 # boards
@@ -71,47 +72,46 @@ for i, n in enumerate(RIGHT):
     joint(RPIN, y) if on else d.ellipse([RPIN - 15, y - 15, RPIN + 15, y + 15], fill='#777')
     d.text((RPIN - 28, y), '%s  %d' % (n, p), font=F(30), fill='white' if on else '#8fb8a2', anchor='rm')
 
-# NodeMCU, underside view: that is where this one's labels are. Pin order read from photos.
-NODE_L = ['O16', 'O5', 'O4', 'O0', 'O2', '3V3', 'GND', 'O14', 'O12', 'O13', 'O15', 'RX', 'TX', 'GND', '3V3']
-NODE_R = ['ADC', 'GND', 'VBUS', 'NC/IO10', 'NC/IO9', 'NC', 'NC', 'NC', 'NC', 'GND', '3V3', 'EN', 'RST', 'GND', 'VIN']
+# NodeMCU from above, labels as printed on the one in use. VV is the USB's 5 V (VU on some boards).
+NODE_L = ['A0', 'GND', 'VV', 'S3', 'S2', 'S1', 'SC', 'SO', 'SK', 'GND', '3V3', 'EN', 'RST', 'GND', 'Vin']
+NODE_R = ['D0', 'D1', 'D2', 'D3', 'D4', '3V3', 'GND', 'D5', 'D6', 'D7', 'D8', 'RX', 'TX', 'GND', '3V3']
 NL, NR, NY = 4050, 4470, lambda r: Y(r + 1)
-TOP1, TOP2, UNDER = Y(1) - 110, Y(1) - 190, NY(15) + 175
+TOP1, TOP2 = Y(1) - 110, Y(1) - 190
 d.rounded_rectangle([NL - 35, NY(1) - 150, NR + 35, NY(15) + 70], 22, fill='#1b1d22', outline='#7fb2ea', width=4)
 d.text(((NL + NR) / 2, NY(1) - 112), 'NodeMCU', font=F(48), fill='white', anchor='mm')
-d.text(((NL + NR) / 2, NY(1) - 66), 'SEEN FROM UNDERNEATH', font=F(30), fill=GOLD, anchor='mm')
-mx = (NL + NR) / 2
-d.rectangle([mx - 62, NY(15) + 5, mx + 62, NY(15) + 105], fill='#b8bcc2', outline='black', width=3)
-d.text((mx, NY(15) + 40), 'USB', font=F(34), fill='black', anchor='mm')
-d.text((mx, NY(15) + 78), 'empty', font=F(30), fill='black', anchor='mm')
-wire([(PIN, Y(2)), (1300, Y(2)), (1300, TOP1), (3870, TOP1), (3870, NY(11)), (NL, NY(11))], LIME)
-wire([(PIN, Y(1)), (1220, Y(1)), (1220, TOP2), (3940, TOP2), (3940, NY(10)), (NL, NY(10))], CYAN)
-wire([(RPIN, Y(1)), (3800, Y(1)), (3800, UNDER), (4590, UNDER), (4590, NY(15)), (NR, NY(15))], RED, 10)
+d.text(((NL + NR) / 2, NY(1) - 66), 'SEEN FROM ABOVE', font=F(30), fill=GOLD, anchor='mm')
+def usb_empty(x, y):
+    d.rectangle([x - 62, y, x + 62, y + 100], fill='#b8bcc2', outline='black', width=3)
+    d.text((x, y + 34), 'USB', font=F(34), fill='black', anchor='mm')
+    d.text((x, y + 72), 'empty', font=F(30), fill='black', anchor='mm')
+mx, uy = (NL + NR) / 2, NY(15) + 70
+d.line([mx, uy, mx, uy + 150], fill='black', width=46); d.line([mx, uy, mx, uy + 150], fill='#f2f2f2', width=36)
+d.rectangle([mx - 62, uy - 60, mx + 62, uy + 50], fill='#b8bcc2', outline='black', width=3)
+d.text((mx, uy - 5), 'USB', font=F(36), fill='black', anchor='mm')
+d.rounded_rectangle([mx - 330, uy + 140, mx + 330, uy + 247], 18, fill='#f2f2f2')
+d.text((mx, uy + 169), 'USB CABLE GOES HERE', font=F(36), fill='black', anchor='mm')
+d.text((mx, uy + 217), 'powers everything. 5 V, 1 A or more', font=F(30, False), fill='black', anchor='mm')
+usb_empty((PIN + RPIN) / 2, Y(1) - 75)
+wire([(PIN, Y(1)), (1300, Y(1)), (1300, TOP1), (4580, TOP1), (4580, NY(10)), (NR, NY(10))], CYAN)
+wire([(PIN, Y(2)), (1220, Y(2)), (1220, TOP2), (4650, TOP2), (4650, NY(11)), (NR, NY(11))], LIME)
+wire([(RPIN, Y(2)), (3800, Y(2)), (3800, NY(3)), (NL, NY(3))], RED, 10)
 wire([(RPIN, Y(3)), (3730, Y(3)), (3730, NY(14)), (NL, NY(14))], GREY, 10)
-for pins, x, side, used in ((NODE_L, NL, 'lm', {10, 11, 14}), (NODE_R, NR, 'rm', {15})):
+for pins, x, side, used in ((NODE_L, NL, 'lm', {3, 14}), (NODE_R, NR, 'rm', {10, 11})):
     for k, n in enumerate(pins, 1):
         on = k in used
         joint(x, NY(k)) if on else d.ellipse([x - 13, NY(k) - 13, x + 13, NY(k) + 13], fill='#777')
         d.text((x + (30 if side == 'lm' else -30), NY(k)), n, font=F(38 if on else 28), fill='white' if on else '#8d939c', anchor=side)
 for p in (1, 2): joint(PIN, Y(p))
-d.text((2010, TOP2 - 28), 'GP0 to O13: Pico sends the heater state', font=F(31), fill=CYAN, anchor='lm')
-d.text((2010, TOP1 - 28), 'GP1 to O15: NodeMCU sends commands', font=F(31), fill=LIME, anchor='lm')
-d.text((2320, Y(1) - 30), 'VBUS to VIN: 5 V for the NodeMCU', font=F(31), fill='white', anchor='lm')
+d.text((2010, TOP1 - 28), 'GP0 to D7: Pico sends the heater state', font=F(31), fill=CYAN, anchor='lm')
+d.text((2010, TOP2 - 28), 'GP1 to D8: NodeMCU sends commands', font=F(31), fill=LIME, anchor='lm')
+d.text((2320, Y(2) - 30), 'Vin to VV: 5 V for the Pico', font=F(31), fill='white', anchor='lm')
 d.text((2320, Y(3) - 30), 'GND to GND', font=F(31), fill='white', anchor='lm')
 
 # bench-only 5 V to the display board
-dash(2130, Y(1), 2130, Y(6), RED); dash(2130, Y(6), OUT, Y(6), RED)
-joint(2130, Y(1)); joint(RPIN, Y(1)); joint(RPIN, Y(3))
+dash(2130, Y(2), 2130, Y(6), RED); dash(2130, Y(6), OUT, Y(6), RED)
+joint(2130, Y(2)); joint(RPIN, Y(2)); joint(RPIN, Y(3))
 tag(OUT + 15, Y(6), 19, 'display board +5 V', RED, 33)
 d.text((OUT + 83, Y(6) + 42), 'BENCH ONLY, see note 3', font=F(30), fill=RED, anchor='lm')
-
-# USB
-ux = (PIN + RPIN) / 2
-d.line([ux, 295, ux, Y(1) - 90], fill='black', width=46); d.line([ux, 295, ux, Y(1) - 90], fill='#f2f2f2', width=36)
-d.rectangle([ux - 62, Y(1) - 120, ux + 62, Y(1) + 25], fill='#b8bcc2', outline='black', width=3)
-d.text((ux, Y(1) - 45), 'USB', font=F(36), fill='black', anchor='mm')
-d.rounded_rectangle([ux - 330, 190, ux + 330, 297], 18, fill='#f2f2f2')
-d.text((ux, 219), 'USB CABLE GOES HERE', font=F(36), fill='black', anchor='mm')
-d.text((ux, 267), 'powers everything. 5 V, 1 A or more', font=F(30, False), fill='black', anchor='mm')
 
 # relays: (name, gpio, pico row, lane x, leg 1 y, leg 4 point, leg 3 point)
 REL = [('K4', 'GP19', 16, 1990, Y(8) + 41, (17, 'knob, right pad'), None),
@@ -140,11 +140,11 @@ d.text((2560, Y(7) + 25), 'G3VM-61A1 relays, dot = leg 1', font=F(30), fill='bla
 y = Y(20) + 135
 for head, text, col in (
     ('1. Points 11 and 12 each get two wires.', 'One through the 10k on the left, one straight to the relay with no resistor.', PINK),
-    ('2. Leave the NodeMCU\'s own USB port empty', 'once it is wired in. Flash it over USB before that, then update it over Wi-Fi.', '#7fb2ea'),
+    ('2. USB goes into the NodeMCU only.', 'Take the Vin wire off before you ever plug USB into the Pico.', '#7fb2ea'),
     ('3. Wire 19 is for the bench only.', 'Remove it before the display board goes back on the heater\'s own harness.', RED),
     ('4. Wired to a plugged-in heater: never connect a computer,', 'only a wall charger, closed up inside the case. This ground is live with mains.', RED),
-    ('5. Check that the NodeMCU corner pin says VIN.', 'That corner was not in the photos. Do not use its VBUS pin instead.', GOLD),
-    ('6. Using the knockoff Pico?', 'Pin 40 is called Vout there. Check it reads 5 V first. Every other pin used here is the same.', GOLD)):
+    ('5. Do not use SK, SO, SC, S1, S2 or S3 on the NodeMCU.', 'They belong to its memory chip.', GOLD),
+    ('6. Other boards print other names.', 'VV may say VU or VBUS: it should read about 5 V. On an official Pico, Vin is called VSYS.', GOLD)):
     d.text((40, y), head, font=F(37), fill=col)
     d.text((40 + d.textlength(head, font=F(37)) + 14, y), text, font=F(37, False), fill='white'); y += 62
 d.text((40, y + 10), 'The 10k sits inside the wire under heat-shrink. The gray rails are bare wire; everything crossing them must be insulated.',

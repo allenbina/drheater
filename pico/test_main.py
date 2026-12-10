@@ -1,9 +1,9 @@
-# PC simulation of main.py: a fake heater on a fake clock, driven through the real command code.
-# Run: python pico/test_main.py      No hardware needed.
-# The heater's true reactions are unknown, so this tries every combination of plausible ones.
-import builtins, io, itertools, json, os, sys, tempfile, types
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import time
+# PC test of main.py, the loader: uploads through tools/heater.py's real code, lost and damaged
+# lines, crashes and bad starts. Run: python pico/test_main.py
+import asyncio, os, sys, tempfile, time, types
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, HERE + '/../tools']
+import heater as tool
 
 now = [0]
 time.ticks_ms = lambda: now[0]
@@ -12,93 +12,50 @@ time.ticks_diff = lambda a, b: a - b
 
 def sleep_ms(ms):
     now[0] += ms
-    sim and sim.tick()
 
 
 time.sleep_ms = sleep_ms
-sim = None
-pins = {}
 
 
-class Pin:
-    IN, OUT = 0, 1
+class Reset(Exception):
+    pass
 
-    def __init__(self, n, mode=0, value=0):
-        self.n = n
-        pins[n] = value
 
-    def value(self, v):
-        old, pins[self.n] = pins[self.n], v
-        if sim and old != v:
-            sim.edge(self.n, v)
+def reset():
+    raise Reset
 
 
 class UART:
     def __init__(self, *a, **k):
-        self.out = []
+        self.rx, self.tx = b'', []
+
+    def any(self):
+        return len(self.rx)
+
+    def read(self):
+        r, self.rx = self.rx, b''
+        return r
 
     def write(self, s):
-        self.out.append(s)
+        self.tx.append(s)
 
 
-sys.modules['machine'] = types.SimpleNamespace(Pin=Pin, UART=UART)
-import display_map as d
+class Poll:
+    def register(self, *a): pass
+    def poll(self, t): return []
+
+
+pins, cause = {}, [1]
+machine = types.SimpleNamespace(
+    UART=UART, reset=reset, PWRON_RESET=1, WDT_RESET=3, reset_cause=lambda: cause[0],
+    WDT=lambda timeout: types.SimpleNamespace(feed=lambda: None), mem32={},
+    Pin=type('Pin', (), {'OUT': 1, '__init__': lambda s, n, m=0, value=0: pins.__setitem__(n, value)}))
+sys.modules['machine'] = machine
+import select, gc
+select.poll, select.POLLIN, gc.mem_free = Poll, 1, lambda: 99999
+sys.print_exception = lambda e, f: f.write('Traceback\n' + repr(e))
 import main
-
-SEG = dict(zip('abcdefg', (3, 0, 6, 1, 5, 2, 4)))
-CFG = {'tens': 8, 'ones': 7, 'act': 1, 'seg_on': 1, 'seg': SEG}
-
-
-class Sim:
-    """wake: a press on a dark panel only lights it. up_left: knob up = left contact first.
-    gain: degrees per full contact cycle. dead: relays that do nothing."""
-    def __init__(self, on, wake, up_left, gain, dead=()):
-        self.on, self.wake, self.up_left, self.gain, self.dead = on, wake, up_left, gain, dead
-        self.blink = False
-        self.temp, self.mode, self.last, self.lit, self.order = 70, 'auto', now[0], on, []
-
-    def tick(self):
-        if now[0] - self.last > 120000:
-            self.lit = False
-
-    def edge(self, n, v):
-        if not v or n in self.dead:
-            return
-        if n in (18, 19):
-            self.order.append(n)
-            if len(self.order) < 2:
-                return
-            up = (self.order[0] == 18) == self.up_left
-            self.order = []
-        if n in (17, 18, 19) and not self.on:
-            return
-        woke = self.on and not self.lit
-        self.lit, self.last = self.on, now[0]
-        if woke and self.wake:
-            return
-        if n == 16:
-            self.on = self.lit = not self.on
-            self.mode = 'sleep'
-        elif n == 17:
-            self.mode = {'sleep': 'auto', 'auto': 'high', 'high': 'low', 'low': 'auto'}[self.mode]
-        else:
-            self.temp = min(86, max(50, self.temp + (self.gain if up else -self.gain)))
-
-    def measure(self, ms=50):
-        now[0] += ms + 20
-        self.tick()
-        if not self.lit:
-            return {0: 1000}
-        t = '%2d' % self.temp
-        seg = lambda ch: sum(1 << SEG[L] for L in d.STD[ch])
-        led = 1 << 2 | {'auto': 1 << 10, 'high': 1 << 11, 'low': 1 << 12, 'sleep': 0}[self.mode]
-        if self.blink and now[0] // 250 % 2:
-            return {1 << 9 | led: 300, 0: 50}
-        return {1 << 8 | seg(t[0]): 300, 1 << 7 | seg(t[1]): 300, 1 << 9 | led: 300, 0: 50}
-
-
-d.measure = lambda ms=50: sim.measure(ms)
-os.chdir(tempfile.mkdtemp())
+main.print = lambda *a: None
 checks = fails = 0
 
 
@@ -107,98 +64,92 @@ def ok(cond, what):
     checks += 1
     if not cond:
         fails += 1
-        print('FAIL', what, file=sys.__stdout__)
+        print('FAIL', what)
 
 
-def start(mapped=True, **k):
-    global sim
-    if os.path.exists(main.MAP_FILE):
-        os.remove(main.MAP_FILE)
-    if mapped:
-        json.dump({'cfg': CFG, 'reversed': False}, open(main.MAP_FILE, 'w'))
-    sim = None
-    h = main.Heater()
-    sim = Sim(**k)
+class Wire:
+    """Connects the PC tool to the loader. drop/garble: which sends go wrong."""
+    def __init__(self, link, drop=(), garble=()):
+        self.link, self.drop, self.garble, self.n = link, drop, garble, 0
+
+    async def send(self, line):
+        self.n += 1
+        if self.n in self.garble:
+            line = line[:-4] + 'zz'
+        self.link.uart.rx = b'' if self.n in self.drop else ('C ' + line + '\n').encode()
+        self.link.uart.tx.clear()
+        self.app_lines = self.link.lines()
+        for s in self.link.uart.tx:
+            self.on_line(s.strip())
+
+
+def connect(link, **k):
+    w = Wire(link, **k)
+    h = tool.Heater(w, show=lambda s: None)
+    w.on_line = h.on_line
     return h
 
 
-def idle(h, ms):
-    end = now[0] + ms
-    while now[0] < end:
-        h.poll()
+real_wait = asyncio.wait_for
+asyncio.wait_for = lambda f, t: real_wait(f, min(t, 0.01))      # do not really wait for lost answers
+os.chdir(tempfile.mkdtemp())
+for name in ('app.py', 'display_map.py'):
+    data = open(HERE + '/' + name, 'rb').read().replace(b'\r\n', b'\n')
+    open(name, 'w').write('old')
+    ok(asyncio.run(connect(main.Link()).push(name, data)) and open(name, 'rb').read() == data, 'push ' + name)
+small = b'x = 1\n' * 100
+ok(asyncio.run(connect(main.Link(), drop=(1, 3, 6)).push('app.py', small)), 'push with lost lines')
+ok(open('app.py', 'rb').read() == small, 'content after lost lines')
+ok(asyncio.run(connect(main.Link(), garble=(3,)).push('app.py', b'y = 2\n' * 100)) is not True, 'a damaged block is refused')
+ok(open('app.py', 'rb').read() == small, 'old file survives a failed push')
+ok(asyncio.run(connect(main.Link()).push('main.py', small)) is False, 'the loader cannot be replaced')
+link = main.Link()
+link.uart.rx = b'\x00\xffnoise\nset 9\nC set 72\n'
+ok(link.lines() == ['set 72'], 'only prefixed lines count on the NodeMCU side')
 
 
-def cmd(h, line):
-    h.uart.out.clear()
-    h.run(line)
-    ok(not any(pins[p] for p in (16, 17, 18, 19)), 'relay left on after ' + line)
-    return [s for s in h.uart.out if s[0] in 'AN'][0].strip()
+def boot(app, why, stop_after=200000):
+    """Start the loader as after a reset. Returns the lines it sent."""
+    sys.modules.pop('app', None)
+    if app is not None:
+        sys.modules['app'] = types.SimpleNamespace(main=app)
+    cause[0], sent = why, []
+    real = main.Link.send
+    main.Link.send = lambda self, s: sent.append(s)
+    limit = now[0] + stop_after
+
+    def tick(ms):
+        now[0] += ms
+        if now[0] > limit:
+            raise KeyboardInterrupt
+    time.sleep_ms = tick
+    try:
+        main.start()
+    except Reset:
+        sent.append('RESET')
+    except KeyboardInterrupt:
+        sent.append('RUNNING')
+    main.Link.send = real
+    return sent
 
 
-sys.stdout = io.StringIO()
-for wake, up_left, gain, dark in itertools.product((0, 1), (0, 1), (1, 2), (0, 1)):
-    k = dict(wake=wake, up_left=up_left, gain=gain)
-    tag = str((k, 'dark' if dark else 'lit'))
-
-    def fresh(on=True, **more):
-        h = start(on=on, **k, **more)
-        idle(h, 130000 if dark else 1000)
-        ok(sim.lit == (on and not dark), 'setup ' + tag)
-        return h
-
-    h = fresh()
-    ok((h.number, h.mode, h.pwr) == (70, 'auto', 1), 'state kept ' + tag)
-    ok(cmd(h, 'check') == 'A check' and sim.on and h.lit, 'check ' + tag)
-    ok(sim.temp == 70, 'check puts the setpoint back ' + tag)
-    for want in (78, 62, 70):
-        ok(cmd(h, 'set %d' % want) == 'A set %d' % want and sim.temp == want == h.number, 'set ' + tag)
-    for m in ('low', 'high', 'auto', 'auto'):
-        ok(cmd(h, 'mode ' + m) == 'A mode ' + m and sim.mode == m == h.mode, 'mode ' + tag)
-    h = fresh()
-    ok(cmd(h, 'power off') == 'A power off' and not sim.on and h.pwr == 0, 'off ' + tag)
-    ok(cmd(h, 'set 72')[0] == 'N' and not sim.on, 'set while off ' + tag)
-    ok(cmd(h, 'power on') == 'A power on' and sim.on and h.pwr == 1, 'on ' + tag)
-    # someone turns it off by hand: we must still end up right
-    for want in ('on', 'off'):
-        h = fresh()
-        sim.on = sim.lit = False
-        idle(h, 2000)
-        ok(h.pwr == 1 and not h.lit, 'dark is not off ' + tag)
-        ok(cmd(h, 'power ' + want)[0] == 'A' and sim.on == (want == 'on'), 'by hand ' + want + tag)
-    # broken relays must never produce a false "done"
-    h = fresh(dead=(16,))
-    ok(cmd(h, 'power off')[0] == 'N' and h.pwr == 1, 'dead power relay ' + tag)
-    h = fresh(dead=(18, 19))
-    ok(cmd(h, 'set 75')[0] == 'N', 'dead knob relays ' + tag)
-    h = fresh(dead=(17,))
-    ok(cmd(h, 'mode low')[0] == 'N', 'dead mode relay ' + tag)
-
-h = start(mapped=False, on=True, wake=0, up_left=1, gain=1)
-idle(h, 1000)
-ok(h.number is None and h.mode == 'auto' and h.pwr == 1, 'no map: LEDs still work')
-ok(cmd(h, 'set 72') == 'N set 72 no map', 'no map: set refused')
-for bad in ('set 5', 'set x', 'set', 'up 99', 'bogus', 'mode sleep', 'power on now'):
-    ok(cmd(h, bad).endswith('unknown command'), 'rejects ' + bad)
-sim.blink, sim.mode = True, 'low'
-idle(h, 1500)
-ok(h.mode == 'low', 'LEDs are still read while the digits blink')
-sim.blink = False
+def bad(link):
+    pins[16] = 1
+    raise ValueError('oops')
 
 
-def typed(prompt):
-    sim.temp -= 1
-    return str(sim.temp)
+def good(link):
+    while True:
+        link.lines()
+        time.sleep_ms(50)
 
 
-builtins.input = typed
-h.learn()
-ok(h.mapped and h.cfg == CFG, 'learn finds the wiring')
-h2 = main.Heater()
-idle(h2, 1000)
-ok(h2.mapped and h2.number == sim.temp, 'the map survives a restart')
-ok(main.Lines().add('ab\r\n\n c \npart') == ['ab', 'c'], 'line splitting')
-text = sys.stdout.getvalue()
-sys.stdout = sys.__stdout__
-ok('S d=70 lit=1 mode=auto pwr=1' in text, 'status line')
+r = boot(bad, machine.PWRON_RESET)
+ok(r[0].startswith('E ValueError') and r[-1] == 'RESET', 'a crash is reported, then it restarts')
+ok(pins[16] == 0, 'relays are off after a crash')
+ok('oops' in open('crash').read(), 'the crash is saved')
+boot(bad, machine.WDT_RESET), boot(bad, machine.WDT_RESET)
+ok(boot(good, machine.WDT_RESET) == ['E loader only', 'RUNNING'], 'three bad starts: loader only')
+ok(boot(good, machine.PWRON_RESET) == ['RUNNING'] and open('boots').read() == '0', 'a power cycle tries again')
 print('%d checks, %d failures' % (checks, fails))
 sys.exit(1 if fails else 0)

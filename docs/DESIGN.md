@@ -175,7 +175,8 @@ end up. The Pico pins below are what `pico/display_map.py` expects.
   which goes to +5 V through R4 / R17. The relay goes across the two pairs.
 - **The knob does switch to ground:** middle pad = GND, outer pads = A and B.
 - **One GND wire is enough:** CN1 pad 1 (red) to Pico GND.
-- CN1 pad 2 looks like +5 V: it feeds the pull-ups and the IR receiver. *(verify)*
+- CN1 pad 2 looks like +5 V: it feeds the pull-ups and the IR receiver. The board has run on the
+  bench from a 5 V USB charger (2026-12-10).
 
 ## 2. Prior art
 
@@ -228,26 +229,34 @@ the button/encoder optos. The NodeMCU is only the Wi-Fi bridge running ESPHome.
 
 - Link: Pico GP0 (TX) → NodeMCU RX on the swapped UART0 pins (`Serial.swap()`: GPIO13 RX,
   GPIO15 TX) so USB serial stays free; Pico GP1 (RX) ← NodeMCU GPIO15 for commands.
-  Common GND, both 3.3 V logic. The NodeMCU in use prints them as O13 and O15 (D7/D8 elsewhere).
-- Either Pico works: the official one, or the RP2040 clone on hand. The clone differs only at pin 40
-  (Vout instead of VBUS), 39 (Vin), 37 (GP23) and 35 (GP29); of those we only use pin 40.
-- Protocol (line-based ASCII, full list at the top of `pico/main.py`): Pico →
+  Common GND, both 3.3 V logic. They are printed D7 and D8 on top (O13/O15 underneath).
+- The Pico in use is an RP2040 clone. It differs from an official one only at pin 40 (Vout instead of
+  VBUS), 39 (Vin instead of VSYS), 37 (GP23) and 35 (GP29); of those we only use pin 39.
+- Protocol (line-based ASCII, full list at the top of `pico/app.py`): Pico →
   `S d=72 lit=1 mode=auto pwr=1` on change + every 5 s; NodeMCU → `C power on` / `C mode high` /
   `C set 72`. The Pico presses, reads the panel and repeats until it matches, then answers
   `A <cmd>`, or `N <cmd> <why>` if it never did.
 - Power is only reported off after a command makes a lit panel go dark. Off by hand or by the
   remote looks the same as the auto-blank, so it is not detected; `C check` nudges the knob to
   find out.
-- Power: the USB cable goes into the **Pico**. Pico VBUS (pin 40) feeds NodeMCU VIN, and on the
-  bench also CN1 pad 2 (point 19). Remove the point 19 wire before the display board goes back on
-  the heater's harness, which has its own 5 V. Leave the NodeMCU's USB port empty once wired: flash
-  it first, then update over Wi-Fi. Use a 5 V supply of 1 A or more.
+- Power: the USB cable goes into the **NodeMCU**. Its USB 5 V pin, printed VV (VU or VBUS on other
+  boards, measured 5.06 V), feeds Pico Vin (pin 39), and on the bench also CN1 pad 2 (point 19).
+  Remove the point 19 wire before the display board goes back on the heater's harness, which has
+  its own 5 V. Leave the Pico's USB port empty while the Vin wire is on. Use a 5 V supply of 1 A
+  or more.
+- Not the other way round: with USB in the clone, its Vout and Vin only reach 4.08 V, and the NodeMCU
+  never joined Wi-Fi, neither from that nor from the Pico's 3V3 pin (2026-12-10).
 - Full wiring picture: [full_wiring.png](reference/full_wiring.png), drawn by
   `tools/make_full_wiring.py`.
 - ESPHome on the NodeMCU: `nodemcu/drheater.yaml`. Power switch, mode select, temperature number,
   check button, and status sensors. No `climate` entity yet.
-- Code status: the Pico program is tested on a PC against a simulated heater (`pico/test_main.py`).
-  The ESPHome config has not been compiled. Neither has run on a board.
+- The Pico runs a small loader (`pico/main.py`) that starts `pico/app.py`. The loader never replaces
+  itself and can always be reached through the NodeMCU, so a broken `app.py` can be replaced over
+  Wi-Fi. `tools/heater.py` on a PC sends commands and new programs.
+- Code status (2026-12-10): the Pico code is tested on a PC against a simulated heater
+  (`pico/test_*.py`). On the real boards, wired together, commands, updates and recovery from a
+  crashing or frozen `app.py` work over Wi-Fi. Reading the display and pressing buttons are untested
+  on hardware.
 
 The §4 diagram below predates this decision (ESP32 everywhere); read "ESP32" as
 "Pico (I/O) + NodeMCU (Wi-Fi)".
@@ -319,7 +328,7 @@ panel is dark the last state is kept, and heating vs idling is not visible.
   4. Report a new setpoint only after the reading has stayed unchanged for ~0.4 s. A knob
      being turned just keeps resetting the wait, so only the final value is reported. If the
      display blinks while adjusting, keep the last stable non-blank value *(verify)*.
-  5. `learn()` in `pico/display_map.py` works out which tap is which segment, the digit
+  5. the `learn` command (`solve()` in `pico/display_map.py`) works out which tap is which segment, the digit
      order and the polarity from a few numbers you type in. Simulated on a PC only so far.
 - *(verify with a meter and the front board powered alone, §6)*: that Hi/Lo/fan really
   are on CN1, their idle levels, whether the fan runs while idling at the setpoint, and

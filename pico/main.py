@@ -1,263 +1,214 @@
-# main.py -- Raspberry Pi Pico program for the DR-999 heater mod (MicroPython).
+# main.py -- loader for the Raspberry Pi Pico (MicroPython). Starts app.py, the heater program.
 #
-# Reads the panel, presses the buttons through the relays, and talks to the NodeMCU.
-# Wiring: docs/reference/full_wiring.png. Copy main.py and display_map.py to the Pico.
+# Copy it to the Pico over USB once, together with app.py and display_map.py. It never replaces
+# itself, so however broken app.py is, a new one can still be sent through the NodeMCU:
+#   - app.py crashes: the error is saved and sent, and only the commands below keep working. With
+#     no commands for a minute, it restarts and tries again.
+#   - app.py hangs: the watchdog restarts the Pico after 8 s.
+#   - three bad starts in a row: app.py is left alone until "reboot" or a power cycle.
 #
-# FIRST RUN (Thonny, bench only, never with the heater plugged in):
-#   run main.py, then type in the shell:
-#     learn        then type each number the display shows, until it prints the map. Saved for good.
-#   Commands you can type there, and that the NodeMCU sends with "C " in front:
-#     power / mode            press once
-#     up 3 / down 3           turn the knob
-#     power on / power off    press until the panel proves it
-#     mode auto|high|low      press until that LED is lit
-#     set 72                  turn the knob until the display shows 72
-#     check                   panel dark: nudge the knob to see if the heater is on
-#
-# SENT TO THE NodeMCU (and printed), on change and every 5 s:
-#   S d=72 lit=1 mode=auto pwr=1        "?" = not known yet
-#   A set 72        done                N set 72 stuck        failed, and why
-#
-# A dark panel does NOT mean off: it blanks by itself after a few minutes. So pwr only becomes 0
-# after a command from here makes a lit panel go dark. Turning the heater off by hand is not seen:
-# lit goes to 0 and the rest keeps its last value.
+# Commands, from the NodeMCU with "C " in front, or typed over USB:
+#   ping | ls | crash (show the last error) | reboot | safe (restart without app.py)
+#   put NAME SIZE, then data OFFSET HEX ..., then end SHA256   (tools/heater.py does this)
+# Answers: "A ..." done, "N ..." failed, "I ..." information, "E ..." crash.
 
-import json
+import binascii
+import gc
+import hashlib
+import io
+import os
+import select
 import sys
 import time
 import machine
-import display_map as d
 
-MAP_FILE = 'map.json'
-SETTLE_MS = 400             # a reading counts once it has not changed for this long
-REACT_MS = 800              # least time to give the heater to react to a press
-PRESS_MS = 150
-PHASE_MS = 10               # knob: time between contact changes
-HEARTBEAT_MS = 5000
-DARK = ('  ', ())
-MODES = ('auto', 'high', 'low')
-# Used until "learn" has run: LEDs and buttons work, digits are ignored.
-GUESS = {'tens': 7, 'ones': 8, 'act': 1, 'seg_on': 1, 'seg': dict((L, i) for i, L in enumerate('abcdefg'))}
+FILES = ('app.py', 'display_map.py', 'map.json')    # what may be replaced
+RELAYS = (16, 17, 18, 19)
+HEALTHY_MS = 60000
+MAX_BAD = 3
 
 
-class Heater:
-    def __init__(self):
-        out = lambda gp: machine.Pin(gp, machine.Pin.OUT, value=0)
-        self.k_power, self.k_mode, self.k_left, self.k_right = [out(gp) for gp in (16, 17, 18, 19)]
-        self.uart = machine.UART(0, 115200, tx=machine.Pin(0), rx=machine.Pin(1))
-        self.cfg, self.mapped, self.reversed = GUESS, False, False
-        try:
-            with open(MAP_FILE) as f:
-                saved = json.load(f)
-            self.cfg, self.reversed = saved['cfg'], saved['reversed']
-            self.mapped = True
-        except (OSError, ValueError, KeyError):
-            print('no display map yet: light the display and type learn')
-        self.number = self.mode = self.pwr = None       # None = not known yet
-        self.lit = False
-        self.seen = self.value = None
-        self.since = self.sent_at = time.ticks_ms()
-        self.sent = None
+def read(name, default=''):
+    try:
+        with open(name) as f:
+            return f.read()
+    except OSError:
+        return default
 
-    def save(self):
-        if self.mapped:
-            with open(MAP_FILE, 'w') as f:
-                json.dump({'cfg': self.cfg, 'reversed': self.reversed}, f)
 
-    # ------------------------------------------------------------ reading
-    def poll(self):
-        """One reading. Updates the state once readings stop changing."""
-        v = d.decode(self.cfg, d.measure())
-        if v[0] == '  ' and v[1] and self.seen:
-            v = (self.seen[0], v[1])                    # digits blinking: keep the last number
-        now = time.ticks_ms()
-        if v != self.seen:
-            self.seen, self.since = v, now
-        elif v != self.value and time.ticks_diff(now, self.since) >= SETTLE_MS:
-            self.value = v
-            self.lit = v != DARK
-            if self.lit:
-                self.pwr = 1
-                self.mode = ([m for m in MODES if m in v[1]] + ['sleep'])[0]
-                if self.mapped and v[0].strip().isdigit():
-                    self.number = int(v[0])
-        self.report()
+def write(name, text):
+    with open(name, 'w') as f:
+        f.write(text)
 
-    def settled(self):
-        """After a press: wait for a stable reading. Returns True if the panel is lit."""
-        t0 = time.ticks_ms()
-        self.seen = None
-        while True:
-            self.poll()
-            now = time.ticks_ms()
-            waited = time.ticks_diff(now, t0)
-            if waited > 4000 or (waited >= REACT_MS and time.ticks_diff(now, self.since) >= SETTLE_MS
-                                 and self.value == self.seen):
-                return self.lit
 
-    # ------------------------------------------------------------ pressing
-    def press(self, relay):
-        try:
-            relay.value(1)
-            time.sleep_ms(PRESS_MS)
-        finally:
-            relay.value(0)
-        return self.settled()
+def relays_off():
+    for gp in RELAYS:
+        machine.Pin(gp, machine.Pin.OUT, value=0)
 
-    def turn(self, steps):
-        """Turn the knob. Positive = up. One step closes and opens both contacts in order."""
-        first, second = self.k_left, self.k_right
-        if (steps > 0) == self.reversed:
-            first, second = second, first
-        try:
-            for _ in range(abs(steps)):
-                for relay, level in ((first, 1), (second, 1), (first, 0), (second, 0)):
-                    relay.value(level)
-                    time.sleep_ms(PHASE_MS)
-        finally:
-            first.value(0)
-            second.value(0)
-        return self.settled()
 
-    def wake(self):
-        """Panel dark: nudge the knob. It lights if the heater is on."""
-        if self.lit:
-            return True
-        before = self.number
-        if self.turn(1) and before is not None and self.number != before:
-            self.turn(-1)                               # the nudge changed the setpoint: undo it
-        return self.lit
+class Link:
+    def __init__(self, safe=False):
+        self.uart = machine.UART(0, 115200, tx=machine.Pin(0), rx=machine.Pin(1), rxbuf=2048)
+        self.keys = select.poll()
+        self.keys.register(sys.stdin, select.POLLIN)
+        self.buf = {'uart': '', 'usb': ''}
+        self.wdt = None
+        self.safe = safe
+        self.healthy = False
+        self.upload = None
+        self.started = self.active = time.ticks_ms()
 
-    # ------------------------------------------------------------ commands. Return '' or why it failed
-    def power_to(self, on):
-        if on:
-            if self.lit or (self.pwr != 0 and self.wake()):
-                return ''
-            for _ in range(3):
-                if self.press(self.k_power):
-                    return ''
-            return 'stays dark'
-        if self.pwr == 0:
-            return ''
-        # Only lit-then-dark proves it is off. A dark panel may wake, or turn off then on, first.
-        for _ in range(4):
-            was = self.lit
-            if not self.press(self.k_power) and was:
-                self.pwr = 0
-                return ''
-        return 'not confirmed'
+    def feed(self):
+        if self.wdt:
+            self.wdt.feed()
+        if not self.healthy and not self.safe and time.ticks_diff(time.ticks_ms(), self.started) > HEALTHY_MS:
+            self.healthy = True
+            write('boots', '0')
 
-    def mode_to(self, want):
-        if self.pwr == 0 or not self.wake():
-            return 'off or dark'
-        for _ in range(5):
-            if self.mode == want:
-                return ''
-            self.press(self.k_mode)
-        return '' if self.mode == want else 'stuck'
-
-    def set_to(self, want):
-        if not self.mapped:
-            return 'no map'
-        if self.pwr == 0 or not self.turn(1):           # the first step also makes it show the setpoint
-            return 'off or dark'
-        stuck = 0
-        for _ in range(25):
-            now = self.number
-            if now is None:
-                return 'no number'
-            if now == want:
-                return ''
-            way = 1 if want > now else -1
-            self.turn(way * max(1, abs(want - now) // 2))
-            moved = (self.number - now) * way
-            if moved < 0:                               # knob wires are the other way round
-                self.reversed = not self.reversed
-                self.save()
-            stuck = 0 if moved else stuck + 1
-            if stuck == 2:
-                return 'stuck'
-        return 'stuck'
-
-    def run(self, line):
-        """Run one command line and answer A (done) or N (failed)."""
-        w = line.split()
-        arg = w[1] if len(w) == 2 else None
-        num = int(arg) if arg and arg.isdigit() else 0
-        err = 'unknown command'
-        if len(w) > 2:
-            pass
-        elif w[0] == 'power' and arg in (None, 'on', 'off'):
-            err = self.power_to(arg == 'on') if arg else self.press(self.k_power) and ''
-        elif w[0] == 'mode' and (arg is None or arg in MODES):
-            err = self.mode_to(arg) if arg else self.press(self.k_mode) and ''
-        elif w[0] in ('up', 'down') and (arg is None or 1 <= num <= 30):
-            self.turn((num or 1) * (1 if w[0] == 'up' else -1))
-            err = ''
-        elif w[0] == 'set' and 10 <= num <= 99:
-            err = self.set_to(num)
-        elif w[0] == 'check' and arg is None:
-            err = '' if self.wake() else 'dark'
-        self.send('N %s %s' % (line, err) if err else 'A ' + line)
-        self.report(True)
-
-    # ------------------------------------------------------------ talking
     def send(self, line):
         print(line)
         self.uart.write(line + '\n')
 
-    def report(self, force=False):
-        q = lambda v: '?' if v is None else v
-        s = 'S d=%s lit=%d mode=%s pwr=%s' % (q(self.number), self.lit, q(self.mode), q(self.pwr))
-        now = time.ticks_ms()
-        if force or s != self.sent or time.ticks_diff(now, self.sent_at) >= HEARTBEAT_MS:
-            self.sent, self.sent_at = s, now
-            self.send(s)
-
-    def learn(self):
-        cfg = d.learn()
-        if cfg:
-            self.cfg, self.mapped, self.value = cfg, True, None
-            self.save()
-            print('saved')
-
-
-class Lines:
-    """Collects characters into lines."""
-    def __init__(self):
-        self.buf = ''
-
-    def add(self, text):
+    def split(self, source, text):
+        """Add characters, return the complete lines."""
         out = []
         for ch in text:
             if ch in '\r\n':
-                if self.buf.strip():
-                    out.append(self.buf.strip())
-                self.buf = ''
-            elif len(self.buf) < 80:
-                self.buf += ch
-        return out
+                line = self.buf[source].strip()
+                self.buf[source] = ''
+                if line[:2] == 'C ':
+                    out.append(line[2:].strip())
+                elif source == 'usb' and line:          # the NodeMCU must use the prefix
+                    out.append(line)
+            elif len(self.buf[source]) < 400:
+                self.buf[source] += ch
+        return [line for line in out if line]
+
+    def lines(self):
+        """Commands meant for the app. The loader's own ones are handled here."""
+        self.feed()
+        got = []
+        if self.uart.any():
+            got += self.split('uart', ''.join(chr(b) for b in self.uart.read() if b < 128))
+        while self.keys.poll(0):
+            got += self.split('usb', sys.stdin.read(1))
+        if got:
+            self.active = time.ticks_ms()
+        return [line for line in got if not self.own(line)]
+
+    def own(self, line):
+        w = line.split()
+        f = getattr(self, 'do_' + w[0], None)
+        if not f:
+            return False
+        short = ' '.join(w[:2])                         # do not echo a whole block of data
+        try:
+            err = f(*w[1:])
+        except Exception as e:
+            err = repr(e)
+        self.send('N %s %s' % (short, err) if err else 'A ' + short)
+        return True
+
+    def do_ping(self):
+        gc.collect()
+        self.send('I %s, %d bytes free' % ('loader only' if self.safe else 'app running', gc.mem_free()))
+
+    def do_ls(self):
+        for name in os.listdir():
+            self.send('I %s %d' % (name, os.stat(name)[6]))
+
+    def do_crash(self):
+        for line in read('crash', 'none').split('\n'):
+            self.send('I ' + line)
+
+    def do_reboot(self, boots='0'):
+        relays_off()
+        write('boots', boots)
+        self.send('A reboot')
+        time.sleep_ms(200)
+        machine.reset()
+
+    def do_safe(self):
+        self.do_reboot(str(MAX_BAD))
+
+    def do_put(self, name, size):
+        if name not in FILES:
+            return 'not allowed'
+        self.upload = [name, int(size), 0]
+        write('new', '')
+
+    def do_data(self, offset, text):
+        if not self.upload:
+            return 'no put'
+        data = binascii.unhexlify(text)
+        at = int(offset)
+        if at + len(data) == self.upload[2]:
+            return None                                 # a repeat: the answer got lost
+        if at != self.upload[2]:
+            return 'expected %d' % self.upload[2]
+        with open('new', 'ab') as f:
+            f.write(data)
+        self.upload[2] += len(data)
+
+    def do_end(self, digest):
+        if not self.upload:
+            return 'no put'
+        name, size, got = self.upload
+        h = hashlib.sha256()
+        with open('new', 'rb') as f:
+            while True:
+                part = f.read(512)
+                if not part:
+                    break
+                h.update(part)
+        if got != size or binascii.hexlify(h.digest()).decode() != digest:
+            return 'damaged'
+        self.upload = None
+        try:
+            os.remove(name)
+        except OSError:
+            pass
+        os.rename('new', name)
 
 
-def main():
-    import select
-    h = Heater()
-    keys = select.poll()
-    keys.register(sys.stdin, select.POLLIN)
-    from_node, from_keys = Lines(), Lines()
-    while True:
-        h.poll()
-        raw = h.uart.read() if h.uart.any() else b''
-        for line in from_node.add(''.join(chr(b) for b in raw if b < 128)):
-            if line[:2] == 'C ' and line[2:].strip():
-                h.run(line[2:].strip())
-        while keys.poll(0):
-            for line in from_keys.add(sys.stdin.read(1)):
-                if line == 'learn':
-                    h.learn()
-                else:
-                    h.run(line)
+def stop_watchdog():
+    machine.mem32[0x40058000 + 0x3000] = 1 << 30        # RP2040 WATCHDOG_CTRL, clear ENABLE
+
+
+def start():
+    relays_off()
+    boots = 0 if machine.reset_cause() == machine.PWRON_RESET else int(read('boots', '0') or 0)
+    safe = boots >= MAX_BAD
+    link = Link(safe)
+    link.wdt = machine.WDT(timeout=8000)
+    crashed = False
+    try:
+        if safe:
+            link.send('E loader only')
+        else:
+            write('boots', str(boots + 1))
+            try:
+                import app
+                app.main(link)
+            except Exception as e:
+                relays_off()
+                crashed = True
+                link.safe = True
+                s = io.StringIO()
+                sys.print_exception(e, s)
+                write('crash', s.getvalue())
+                link.send('E ' + repr(e))
+        while True:
+            for line in link.lines():
+                link.send('N %s loader only' % line)
+            if crashed and time.ticks_diff(time.ticks_ms(), link.active) > 60000:
+                machine.reset()
+            time.sleep_ms(10)
+    except KeyboardInterrupt:                           # Thonny or mpremote over USB
+        relays_off()
+        stop_watchdog()
+        raise
 
 
 if __name__ == '__main__':
-    main()
+    start()

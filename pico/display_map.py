@@ -1,7 +1,7 @@
 # display_map.py -- MicroPython for a Raspberry Pi Pico (RP2040)
 #
 # Reads the DR-999 display board's 13 tapped signals, works out which wire is which segment,
-# and prototypes the "read through the flicker, report when it settles" logic (docs/DESIGN.md 4a).
+# and turns readings into a number and LEDs (docs/DESIGN.md 4a).
 #
 # WIRING: see docs/reference/solder_guide_1_chip.png and solder_guide_2_knob.png.
 #   tap N (1-13) -> 10k -> GP(N+1), and 20k from that GPIO to GND. Board GND = red wire = Pico GND.
@@ -10,13 +10,7 @@
 #   2 V when lit, which is too low for the Pico after a divider.
 # Power the board from a 5 V charger only with the harness off the power board and the heater unplugged.
 #
-# main.py uses this file: normally just run that and type "learn" (see its header).
-# To check the wiring by hand in Thonny, display lit:
-#   >>> import display_map as d
-#   >>> d.scan()            # how fast each tap changes
-#   >>> cfg = d.learn()     # type each number the display shows until it is solved
-#   >>> d.watch(cfg)        # prints the number and LEDs once they settle
-#   If scan() says the display scans slower than 100 Hz, raise WINDOW_MS.
+# app.py uses this file. Its "scan", "raw" and "learn" commands are the way to check the wiring.
 
 import time
 from array import array
@@ -186,46 +180,21 @@ def describe(cfg):
     return "\n".join(out)
 
 
-# ---------------------------------------------------------------- user-facing helpers
-def scan(n=N_SAMPLES, gap=0):
-    """Lit display. Prints the sample rate and how fast each tap changes."""
+# ---------------------------------------------------------------- used by app.py
+def scan_lines(n=N_SAMPLES, gap=12):
+    """Lit display. How fast each tap changes, as lines of text."""
     buf, dt = capture(n, gap)
-    hist, th = histogram(buf)
-    st = pin_stats(hist, th)
-    print("%d samples in %d us = %.2f MHz, window %.1f ms" % (n, dt, n / dt, dt / 1000.0))
-    busiest = 0
-    for b in range(NPINS):
-        duty, edges = st[b]
-        per_s = edges * 1e6 / dt
-        busiest = max(busiest, edges)
-        print("tap %d (GP%d): high %3d%%, %5d changes (%.0f /s)" % (b + 1, BASE_GPIO + b, duty * 100, edges, per_s))
+    st = pin_stats(*histogram(buf))
+    out = ["window %.1f ms, %.2f us per sample" % (dt / 1000.0, dt / n)]
+    for b, (duty, edges) in enumerate(st):
+        out.append("tap %d GP%d: high %d%%, %d changes/s" % (b + 1, BASE_GPIO + b, duty * 100, edges * 1e6 / dt))
+    busiest = max(edges for _, edges in st)
     if busiest < 4:
-        print("nothing is changing: the display is dark or not multiplexed, or the wiring is off")
-        return
-    f = busiest * 1e6 / dt / 2.0
-    print("busiest tap ~%.0f full cycles/s. If that tap is a digit select, the display scan rate is" % f)
-    print("about %.0f Hz (%.1f ms per scan). Aim for a window of at least 5 scans = %.0f ms." % (f, 1000.0 / f, 5000.0 / f))
-    if dt < 5e6 / f:
-        print("window is SHORT: use gap=%d or more, e.g. d.scan(gap=%d)" % (max(1, int(gap + 5e6 / f / (dt / n) / 30)), max(1, int(gap + 5e6 / f / (dt / n) / 30))))
-
-
-def learn():
-    """Interactive. Light the display, type the two digits you see, Enter. Repeat with
-    different numbers (turn the knob) until it prints the map."""
-    readings = []
-    while True:
-        typed = input("two digits showing now (or q): ").strip()
-        if typed == 'q':
-            return None
-        if len(typed) != 2 or typed[0] not in STD or typed[1] not in STD:
-            print("type exactly two digits, e.g. 72")
-            continue
-        readings.append((typed, measure()))
-        cfg, note = solve(readings)
-        if cfg:
-            print(describe(cfg))
-            return cfg
-        print(note)
+        out.append("nothing is changing: dark, or a wiring problem")
+    else:
+        f = busiest * 1e6 / dt / 2
+        out.append("busiest tap: about %.0f cycles/s. WINDOW_MS should be at least %.0f" % (f, 5000 / f))
+    return out
 
 
 def decode(cfg, hist):
@@ -237,21 +206,3 @@ def decode(cfg, hist):
         txt += STD_REV.get(on, '?') if on else ' '
     pat = on_while(hist, LED_SEL, cfg['act'], cfg['seg_on'], [p for _, p in LEDS])
     return txt, tuple(n for n, p in LEDS if pat[p])
-
-
-def watch(cfg, settle_ms=400):
-    """Print number and LEDs only after they stay unchanged for settle_ms. Ctrl-C to stop.
-    A dark panel keeps the last value: dark does not mean off."""
-    seen = published = None
-    since = time.ticks_ms()
-    while True:
-        v = decode(cfg, measure())
-        if v == ('  ', ()):
-            seen = None
-            continue
-        if v != seen:
-            seen = v
-            since = time.ticks_ms()
-        elif v != published and time.ticks_diff(time.ticks_ms(), since) >= settle_ms:
-            published = v
-            print("display:", v[0], " LEDs:", v[1])
