@@ -1,0 +1,10 @@
+# Personal info: the phone photos carry GPS coordinates, the handoff note names the owner.
+# To add a photo, save a copy without metadata under docs/reference/ first.
+photos/
+photos2/
+Dr-heater-sniffer-handoff.md
+# Screenshots of someone else's video
+drheater[0-9]*.png
+__pycache__/
+# Dr Heater's own product photos, not ours to republish
+docs/reference/dr999_*
