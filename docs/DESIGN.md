@@ -161,6 +161,7 @@ end up. The Pico pins below are what `tools/display_map.py` expects.
   ```
 
   One wire per point leaves the heater board. Both resistors can sit next to the Pico.
+  All 13 share one ground rail: [perfboard_layout.png](reference/perfboard_layout.png).
 - It should not dim the LEDs: each tap draws about 0.17 mA (5 V / 30k), and it is on the chip side
   of the LED's own resistor, so the chip supplies it and the LED current stays the same.
 - Taps 11 and 12 also load the button lines with 30k to GND. Check that the real POWER and MODE

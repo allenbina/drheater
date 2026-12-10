@@ -11,11 +11,21 @@ every point with a meter.
 **Danger: the heater's low-voltage electronics are not isolated from mains.** Work with it unplugged.
 Never connect a computer to the Pico or NodeMCU while they are wired to a plugged-in heater.
 
-- Solder guide: [chip and harness](docs/reference/solder_guide_1_chip.png),
-  [buttons and knob](docs/reference/solder_guide_2_knob.png)
 - [Design notes](docs/DESIGN.md) (solder points in section 1f)
 - [Block diagram](docs/BLOCK-DIAGRAM.md)
 - [Bench power checklist](docs/CN1-CHECKLIST.md)
-- [Pico script that reads the display](tools/display_map.py)
+- [Pico script that reads the display](tools/display_map.py) and its
+  [PC simulation](tools/test_display_map.py)
+- Other pictures: [bare board photo](docs/reference/display_board_back.jpg),
+  [power board ground points](docs/reference/power_board_probe_points.png)
+
+## Solder points: chip and harness
+![Numbered solder points around the chip](docs/reference/solder_guide_1_chip.png)
+
+## Solder points: buttons and knob
+![Numbered solder points at the buttons and knob](docs/reference/solder_guide_2_knob.png)
+
+## Resistors at the Pico
+![Perfboard layout with one shared ground rail](docs/reference/perfboard_layout.png)
 
 Not affiliated with Dr Heater / Dr Infrared.
