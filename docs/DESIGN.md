@@ -232,7 +232,12 @@ the button/encoder optos. The NodeMCU is only the Wi-Fi bridge running ESPHome.
 - Protocol (line-based ASCII): Pico → `S d=72 lit=1 mode=auto pwr=1 hi=1 lo=0 fan=1`
   on change + every 5 s; NodeMCU → `C power` / `C mode` / `C up 3` / `C down 2`.
   The Pico acks `A <cmd>` after it sees the display change, `N <cmd>` if it didn't.
-- Power: one 5 V supply feeds Pico VSYS and NodeMCU VIN.
+- Power: the USB cable goes into the **Pico**. Pico VBUS (pin 40) feeds NodeMCU VIN, and on the
+  bench also CN1 pad 2 (point 19). Remove the point 19 wire before the display board goes back on
+  the heater's harness, which has its own 5 V. Leave the NodeMCU's USB port empty once wired: flash
+  it first, then update over Wi-Fi. Use a 5 V supply of 1 A or more.
+- Full wiring picture: [full_wiring.png](reference/full_wiring.png), drawn by
+  `tools/make_full_wiring.py`.
 - ESPHome on the NodeMCU: a `uart:` + custom/lambda line parser → sensors, `climate`,
   `button`s.
 
@@ -346,6 +351,7 @@ analyzer before writing the emulation.
 - Input: Pico GPIO → ~330 Ω → LED anode (pin 1); LED cathode (pin 2) → Pico GND.
   ≈ 6 mA at 3.3 V (LED Vf ≈ 1.2 V). Check IFT on the datasheet; 5–10 mA is the
   comfortable range. Set the GPIO drive strength to 8 or 12 mA.
+- K1 and K2 need their own wire to points 11 and 12, separate from the 10k tap wire.
 - Output (pins 3–4): isolated, bidirectional, ~1 Ω on. Polarity-free, so it doesn't
   matter whether the button goes to GND, VCC or a scanned line. No ground connection
   needed for the output side.

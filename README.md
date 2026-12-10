@@ -25,6 +25,9 @@ Never connect a computer to the Pico or NodeMCU while they are wired to a plugge
 ## Solder points: buttons and knob
 ![Numbered solder points at the buttons and knob](docs/reference/solder_guide_2_knob.png)
 
+## Full wiring
+![Pico, resistors, button relays, NodeMCU and USB power](docs/reference/full_wiring.png)
+
 ## Resistors at the Pico
 ![Perfboard layout with one shared ground rail](docs/reference/perfboard_layout.png)
 
