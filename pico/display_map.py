@@ -4,10 +4,13 @@
 # and turns readings into a number and LEDs (docs/DESIGN.md section 6).
 #
 # WIRING: see docs/reference/solder_guide_1_chip.png and solder_guide_2_knob.png.
-#   tap N (1-10) -> 10k -> GP(N+1), and 20k from that GPIO to GND. Board GND = red wire = Pico GND.
-#   Taps 1-7 segments, 8-9 digit selects, 10 LED group select. Traced from a photo, not metered.
+#   tap N (1-9) -> 10k -> GP(N+1), and 20k from that GPIO to GND. Board GND = red wire = Pico GND.
+#   Taps 1-7 segments (tap 3 is also the amber power LED), 8-9 digit selects. Traced from a photo, not metered.
 #   These taps are on the CHIP side of the board's resistors. The display side should only reach
 #   about 2 V when lit, which is too low for an on/off pin after a divider.
+#
+# OUT OF DATE: tap 10, LED group select on GP11. It is no longer wired, but this file still uses it. The pin
+# floats and can spoil the digits: take it out before reading them. Amber then comes from taps 3, 8 and 9.
 #
 # OUT OF DATE: the mode LEDs. This file still looks for them on the old taps 11 AUTO, 12 Hi, 13 Lo
 # (GP12-GP14). The plan now reads them as voltages at points 20-22 (GP26-GP28), and GP12-GP14 are not

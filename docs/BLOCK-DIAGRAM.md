@@ -9,8 +9,8 @@ the official parts photos on drheaterusa.com (older revisions). Of the photos, o
 - **Dotted line or `?`** = inferred, or an open question.
 - **The only metered connection is CN1 pin 1 = ground.**
 
-P1 to P22 are the solder points in [DESIGN.md](DESIGN.md) section 2. K1 and K2 in this diagram are the
-heater's own relays, not the button relays K1 to K4 that we add.
+P1 to P22 are the solder points in [DESIGN.md](DESIGN.md) section 2. There is no P10 or P13.
+K1 and K2 in this diagram are the heater's own relays, not the button relays K1 to K4 that we add.
 
 ```mermaid
 flowchart LR
@@ -47,9 +47,9 @@ flowchart LR
     DSP["YR-5623S-22, 2 digits<br/>DP pad has no trace"]
     Q2["Q2, digit select<br/>base via R14"]
     Q3["Q3, digit select<br/>base via R13"]
-    Q1["Q1, LED group select?<br/>base via R11"]
+    Q1["Q1, LED group select?<br/>base via R11, no wire here"]
     ROW["Upper row of 3 LED joints<br/>common, no wire here"]
-    AMB["Amber LED"]
+    AMB["Amber power LED<br/>read at P3, first test"]
     AUTO["AUTO LED, green<br/>right, lower joint = P20"]
     HI["Hi LED, red<br/>middle, lower joint = P21"]
     LO["Lo LED, red<br/>left, lower joint = P22"]
@@ -63,10 +63,11 @@ flowchart LR
     MCU -->|"P1 to P7"| SEGR --> DSP
     MCU -->|"P8, R14"| Q2
     MCU -->|"P9, R13"| Q3
-    MCU -->|"P10, R11"| Q1
+    MCU -->|"R11"| Q1
     DSP -->|"common, bottom row"| Q2
     DSP -->|"common, top row"| Q3
-    SEGR -->|"R23 line"| AMB --> Q1
+    SEGR -->|"P3, R23 line, through<br/>a display pin"| AMB
+    AMB -->|"cathode"| ROW
     MCU ---|"POWER line"| SW1
     MCU ---|"MODE line"| SW2
     SW1 -.-|"R9, same line? check M5"| AUTO
@@ -121,7 +122,10 @@ flowchart LR
 - U2 is the MCU (no separate driver chip seen).
 - Common cathode, with Q1-Q3 as NPN switches to ground. Their markings are unread, and Q1's path to
   ground is hidden under the chip.
-- The LEDs are scanned as a third "digit" through Q1. Amber shares the R23 segment line.
+- The LEDs are scanned as a third "digit" through Q1. Each of the three mode LEDs has its own leg.
+- The amber LED's right joint goes to the middle pin of the display's upper row, and from there to R23 (P3). So P3
+  should carry the amber LED and one digit segment. Its left joint (cathode) runs to the common LED row, past Q1:
+  the board's owner says the same.
 - Which LED is which comes from the printing in photos of the front.
 - AUTO looks joined to the POWER button through R9, and Hi to the MODE button through R22. The board's
   owner states that points 11 and 14 are only the button. Open: check M5.

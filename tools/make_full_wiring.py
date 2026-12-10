@@ -3,7 +3,7 @@ from PIL import Image, ImageDraw, ImageFont
 import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 F = lambda s, b=True: ImageFont.truetype('C:/Windows/Fonts/arial%s.ttf' % ('bd' if b else ''), s)
-SIG = ['segment'] * 7 + ['digit select'] * 2 + ['LED group select']
+SIG = ['segment'] * 2 + ['amber LED + segment'] + ['segment'] * 4 + ['digit select'] * 2     # points 1-9. Point 10 is not used
 LEFT, gp = {}, 0
 for p in range(1, 21):
     if p in (3, 8, 13, 18): LEFT[p] = 'GND'
@@ -22,7 +22,7 @@ Y = lambda r: Y0 + (r - 1) * P
 PIN, A, B, RAIL = 1400, 1310, 1220, 880
 RPIN, RRAIL, KX0, KX1, OUT = 1890, 2270, 2560, 2760, 3060
 A2, B2, RAIL2 = 1980, 2070, 2410             # mode LED dividers, right of the Pico
-W, H = 4720, int(Y(20) + 590)
+W, H = 4720, int(Y(20) + 650)
 im = Image.new('RGB', (W, H), '#15181c'); d = ImageDraw.Draw(im)
 
 def wire(pts, col, w=7):
@@ -54,18 +54,19 @@ d.line([RAIL, Y(4), RAIL, Y(17)], fill='black', width=22); d.line([RAIL, Y(4), R
 for p in range(1, 21):
     y, n = Y(p), LEFT[p]
     tap = int(n[2:]) - 1 if n != 'GND' else 0
-    on = p == 8 or n != 'GND' and tap <= 10
+    on = p == 8 or n != 'GND' and tap <= 9
     joint(PIN, y) if on else d.ellipse([PIN - 15, y - 15, PIN + 15, y + 15], fill='#777')
     d.text((PIN + 28, y), '%d  %s' % (p, n), font=F(30), fill='white' if on else '#8fb8a2', anchor='lm')
     if p == 8:
         wire([(RAIL, y), (PIN, y)], GREY, 8); joint(RAIL, y); joint(PIN, y)
-    elif 1 <= tap <= 10:
+    elif 1 <= tap <= 9:
         d.line([B, y, PIN, y], fill=GOLD, width=14)
         d.line([RAIL, y, B, y], fill=GREY, width=5); res(985, 1120, y, '20k', BLUE)
         for x in (RAIL, A, B): joint(x, y)
-        c = YEL if tap < 8 else ORG if tap < 10 else PINK
+        c = YEL if tap < 8 else ORG
         wire([(470, y - 34), (A - 30, y - 34), (A, y)], c, 6); res(580, 720, y - 34, '10k', c)
         tag(40, y - 34, tap, SIG[tap - 1], c)
+        if tap == 3: d.text((108, y - 2), 'FIRST TEST', font=F(26), fill=GOLD, anchor='lm')
 wire([(470, Y(17)), (RAIL, Y(17))], 'white', 8); joint(RAIL, Y(17))
 tag(40, Y(17), 18, 'board ground (red wire)', 'white')
 
@@ -125,8 +126,8 @@ d.text((2320, Y(3) - 30), 'GND to GND', font=F(31), fill='white', anchor='lm')
 Y19 = Y(4) + 50
 dash(2130, Y(2), 2130, Y19, RED); dash(2130, Y19, OUT, Y19, RED)
 joint(2130, Y(2)); joint(RPIN, Y(2)); joint(RPIN, Y(3))
-tag(OUT + 15, Y19, 19, 'display board +5 V (not metered)', RED, 33)
-d.text((OUT + 83, Y19 + 42), 'BENCH ONLY, see note 3', font=F(30), fill=RED, anchor='lm')
+tag(OUT + 15, Y19, 19, '+5 V? NOT CONFIRMED', RED, 33)
+d.text((OUT + 83, Y19 + 42), 'do not connect yet, see note 3', font=F(30), fill=RED, anchor='lm')
 
 # relays: (name, gpio, pico row, lane x, leg 1 y, leg 4 point, leg 3 point)
 REL = [('K4', 'GP19', 16, 1990, Y(11) + 33, (17, 'knob, right pad'), None),
@@ -156,10 +157,11 @@ y = Y(20) + 135
 for head, text, col in (
     ('1. Points 20, 21 and 22 go to the analog pins GP26, GP27 and GP28.', 'Not to Pico GP20, GP21 and GP22.', PINK),
     ('2. USB goes into the NodeMCU only.', 'Take the Vin wire off before you ever plug USB into the Pico.', '#7fb2ea'),
-    ('3. Wire 19 is for the bench only.', 'Remove it before the display board goes back on the heater\'s own harness.', RED),
-    ('4. Wired to a plugged-in heater: never connect a computer,', 'only a wall charger, closed up inside the case. This ground is live with mains.', RED),
+    ('3. Wire 19: do not connect until its joint is confirmed.', 'Bench only: remove it before the board goes back on the heater\'s own harness.', RED),
+    ('4. NOT approved for use inside the heater yet. Wired to a plugged-in heater: never connect a computer,', 'only a wall charger, closed up inside the case. This ground is live with mains.', RED),
     ('5. Do not use SK, SO, SC, S1, S2 or S3 on the NodeMCU.', 'They belong to its memory chip.', GOLD),
-    ('6. Other boards print other names.', 'VV may say VU or VBUS: it should read about 5 V. On an official Pico, Vin is called VSYS.', GOLD)):
+    ('6. Other boards print other names.', 'VV may say VU or VBUS: it should read about 5 V. On an official Pico, Vin is called VSYS.', GOLD),
+    ('7. First test: only points 3 and 18, then 5 V last.', 'Point 3 is the amber LED plus one digit segment (from photo). There is no point 10 or 13.', YEL)):
     d.text((40, y), head, font=F(37), fill=col)
     d.text((40 + d.textlength(head, font=F(37)) + 14, y), text, font=F(37, False), fill='white'); y += 62
 d.text((40, y + 10), 'The 10k sits inside the wire under heat-shrink. The gray rails are bare wire; everything crossing them must be insulated.',

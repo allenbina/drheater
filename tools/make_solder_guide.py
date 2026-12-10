@@ -1,4 +1,5 @@
-# Draws docs/reference/solder_guide_1_chip.png, _2_knob.png and _3_leds.png from docs/reference/display_board_back.jpg
+# Draws docs/reference/solder_guide_1_chip.png, _2_knob.png, _3_leds.png and first_test.png from
+# docs/reference/display_board_back.jpg
 # (photos2/IMG_6490.jpeg turned upright, with its metadata removed).
 from PIL import Image, ImageOps, ImageDraw, ImageFont
 import os
@@ -47,18 +48,25 @@ ref = ROOT + '/docs/reference/'
 low = [(830, 1236), (870, 1236), (1002, 1239), (1042, 1241), (1083, 1243), (1124, 1244), (1163, 1245), (1203, 1246), (1244, 1248)]
 names = ['Leftmost resistor', '2nd from left', 'R23', 'R21', 'R8', 'R5', 'R6', 'R14', 'R13']
 m1 = [(i + 1, p, (p[0] + (-8 if i == 0 else 0), 1108), SEG if i < 7 else DIG, 15) for i, p in enumerate(low)]
-# Point 13 (right end of the resistor marked 102) is retired. Do not reuse the number.
-m1 += [(10, (1048, 1613), (960, 1590), LED, 15)]
+# Points 10 (R11) and 13 (right end of the resistor marked 102) are not used. Do not reuse the numbers.
 cn = [(18, (1930, 1345), (2010, 1318), GND, 25), (19, (1930, 1397), (2045, 1420), PWR, 25)]
 rows = [(0, '', 'SOLDER TO', 'SIGNAL', 'RESISTORS AND DESTINATION')]
 D = '10k in series to GP%d, and 20k from GP%d to GND'
 for i, n in enumerate(names):
-    rows.append((i + 1, SEG if i < 7 else DIG, n + ', end nearest the chip', 'digit segment' if i < 7 else 'digit select', D % (i + 2, i + 2)))
-rows += [(10, LED, 'R11, end nearest the chip', 'LED group select', D % (11, 11)),
-         (18, GND, 'Harness pad 1 (red wire)', 'GROUND (checked with a meter)', 'no resistor: to Pico GND'),
-         (19, PWR, 'Harness pad 2 (next to red)', '+5 V (not metered), bench only', 'no resistor: to NodeMCU VV (5 V). NEVER to a Pico GP pin')]
+    what = 'amber LED + one segment (photo)' if i == 2 else 'digit segment' if i < 7 else 'digit select'
+    rows.append((i + 1, SEG if i < 7 else DIG, n + ', end nearest the chip', what, D % (i + 2, i + 2) + ('.  FIRST TEST' if i == 2 else '')))
+rows += [(18, GND, 'Harness pad 1 (red wire)', 'GROUND (checked with a meter)', 'no resistor: to Pico GND'),
+         (19, PWR, 'Harness pad 2 (next to red)', '+5 V? NOT CONFIRMED', 'do not connect until confirmed. Then NodeMCU VV, bench only'),
+         (0, '', 'There is no point 10 or 13.', 'Skip those numbers.', '')]
+chip = panel((785, 1070, 1385, 1556), 2.9, m1)
+
+def note(c, x, y, text):
+    d = ImageDraw.Draw(c); half = d.textlength(text, font=F(30)) / 2 + 14
+    d.rounded_rectangle([x - half, y - 24, x + half, y + 24], 8, fill='black', outline=GOLD, width=3)
+    d.text((x, y), text, font=F(30), fill=GOLD, anchor='mm')
+note(chip, (1002 - 785) * 2.9, 38, 'FIRST TEST')
 sheet('Solder guide 1 of 3: chip and harness', 'Display board, copper side, display end up. Solder to the circled pads. Traced from a photo, not metered: check each one first.',
-      [panel((785, 1070, 1385, 1690), 2.9, m1), panel((1740, 1290, 2085, 1600), 2.0, cn)], rows, ref + 'solder_guide_1_chip.png', 1900)
+      [chip, panel((1740, 1290, 2085, 1600), 2.0, cn)], rows, ref + 'solder_guide_1_chip.png', 1900)
 
 UP = [(1182, 2980), (1354, 2978), (1526, 2975)]       # upper LED joints, left to right: joined together
 LOW = [(1182, 3037), (1354, 3034), (1527, 3031)]      # lower LED joints: one per LED
@@ -131,7 +139,7 @@ call(22, LOW[0], (LX, T(0, 3080)[1]), LED, 26, 'Lo', 'red, left, GP28', 'left')
 call(21, LOW[1], (T(1354, 0)[0], MY + ph + 65), LED, 26, 'Hi', 'red, middle, GP27', 'right')
 x, y = T(box[0], 2940)
 d.line([x - 60, y, x, y], fill=GND, width=5)
-for k, (t, f) in enumerate((('COMMON ROW', F(50)), ('no wire here', F(44)), ('do not join it to GND', F(34, False)))):
+for k, (t, f) in enumerate((('COMMON ROW', F(50)), ('no wire here', F(44)), ('not GND unless M2 says so', F(34, False)))):
     d.text((x - 80, y - 34 + k * 56), t, font=f, fill='white', anchor='rm')
 y = MY + ph + 160
 d.text((40, y), 'POINT', font=F(38), fill='white'); d.text((260, y), 'LED', font=F(38), fill='white')
@@ -149,3 +157,66 @@ for head, text, col in (('Point 20 is not Pico GP20.', 'Points 20, 21, 22 go to 
     d.text((40 + d.textlength(head, font=F(38)) + 16, y), text, font=F(38, False), fill='white'); y += 62
 s = s.crop((0, 0, s.width, int(y + 30)))
 s.save(ref + 'solder_guide_3_leds.png'); print('solder_guide_3_leds.png', s.size)
+
+# first test: only point 3 and ground. The 5 V wire is left open until its joint is confirmed
+W = 2700
+s = Image.new('RGB', (W, 2500), '#15181c'); d = ImageDraw.Draw(s)
+d.text((40, 28), 'First test: one signal wire and one ground wire', font=F(64), fill='white')
+d.text((40, 112), 'Copper side, display end up. Heater unplugged, harness off the power board, USB out while you solder.', font=F(38, False), fill='white')
+d.text((40, 164), 'The plan, not tried yet. Points 3 and 19 are traced from a photo, not metered. Point 18 is metered.', font=F(38, False), fill=GOLD)
+a = panel((860, 1090, 1170, 1290), 4.9, [(3, (1002, 1239), (925, 1272), SEG, 16)])
+b = panel((1740, 1290, 2085, 1600), 3.1, [(18, (1930, 1345), (2030, 1318), GND, 25), (19, (1930, 1397), (2045, 1425), PWR, 25)])
+PY = 290
+s.paste(a, (40, PY)); s.paste(b, (W - 40 - b.width, PY))
+y = PY + max(a.height, b.height) + 20
+d.text((40, y), 'Point 3: R23, the end nearest the chip', font=F(38), fill=SEG)
+d.text((W - 40 - b.width, y), '18 = ground (metered). 19 = +5 V? Not confirmed', font=F(38), fill='white')
+
+def wire(pts, col, w=9):
+    d.line(pts, fill='black', width=w + 6, joint='curve'); d.line(pts, fill=col, width=w, joint='curve')
+def dot(x, y): d.ellipse([x - 16, y - 16, x + 16, y + 16], fill=GOLD, outline='black', width=2)
+def res(x0, x1, y, text, col):
+    d.rounded_rectangle([x0, y - 30, x1, y + 30], 14, fill=col, outline='black', width=3)
+    d.text(((x0 + x1) / 2, y), text, font=F(38), fill='black', anchor='mm')
+def point(n, y, col, big, small):
+    d.ellipse([40, y - 42, 124, y + 42], fill=col); d.text((82, y), str(n), font=F(48), fill='black', anchor='mm')
+    d.text((145, y - 20), big, font=F(38), fill='white', anchor='lm'); d.text((145, y + 24), small, font=F(32, False), fill='#c9d1d9', anchor='lm')
+
+S0 = y + 150                                  # schematic
+Y3, Y18, Y19 = S0 + 40, S0 + 270, S0 + 440
+PX, PR, NX, X0, XJ = 1480, 1960, 2260, 800, 1290
+d.rounded_rectangle([PX, S0 - 60, PR, S0 + 340], 22, fill='#0f6b3c')
+d.text(((PX + PR) / 2, S0 + 155), 'PICO', font=F(60), fill='white', anchor='mm')
+d.rounded_rectangle([NX, S0 - 60, NX + 400, S0 + 340], 22, fill='#1b1d22', outline='#7fb2ea', width=4)
+d.text((NX + 200, S0 + 130), 'NodeMCU', font=F(48), fill='white', anchor='mm')
+d.text((NX + 200, S0 + 185), 'USB goes in here', font=F(32, False), fill='white', anchor='mm')
+wire([(X0, Y3), (PX, Y3)], SEG); res(930, 1090, Y3, '10k', SEG)
+wire([(XJ, Y3), (XJ, Y18)], GND); res(XJ - 80, XJ + 80, (Y3 + Y18) / 2, '20k', '#7fd0ff')
+wire([(X0, Y18), (PX, Y18)], GND)
+wire([(PR, Y3), (NX, Y3)], PWR); wire([(PR, Y18), (NX, Y18)], GND)      # already on the breadboard
+for k, text in enumerate(('already', 'wired')):
+    d.text(((PR + NX) / 2, (Y3 + Y18) / 2 - 20 + k * 40), text, font=F(32, False), fill='#c9d1d9', anchor='mm')
+for x, yy in ((XJ, Y3), (XJ, Y18), (PX, Y3), (PX, Y18), (PR, Y3), (PR, Y18), (NX, Y3), (NX, Y18)): dot(x, yy)
+for x, yy, text, anchor in ((PX + 30, Y3, 'GP4, pin 6', 'lm'), (PX + 30, Y18, 'GND, pin 8', 'lm'), (PR - 30, Y3, 'Vin, 39', 'rm'),
+                            (PR - 30, Y18, 'GND, 38', 'rm'), (NX + 30, Y3, 'VV (5 V)', 'lm'), (NX + 30, Y18, 'GND', 'lm')):
+    d.text((x, yy), text, font=F(36), fill='white', anchor=anchor)
+for i in range(6):                            # the 5 V wire stops here on purpose: its joint is not confirmed
+    wire([(X0 + i * 40, Y19), (X0 + i * 40 + 24, Y19)], PWR)
+d.rounded_rectangle([X0 + 250, Y19 - 48, W - 40, Y19 + 48], 14, fill='black', outline=PWR, width=5)
+d.text((X0 + 280, Y19), 'STOP: do not connect until the 5 V joint is confirmed. After that: NodeMCU VV.', font=F(38), fill=PWR, anchor='lm')
+point(3, Y3, SEG, 'amber power LED', '+ one digit segment (from photo)')
+point(18, Y18, GND, 'heater board ground', 'red harness wire, metered')
+point(19, Y19, PWR, '+5 V? Not confirmed', 'only seen in a photo')
+
+y = S0 + 560
+for head, text, col in (
+    ('1. Ground:', 'point 18 to Pico GND. The heater board, Pico and NodeMCU then share one ground. Connect it first.', GND),
+    ('2. Signal:', 'point 3 through 10k to GP4, and 20k from GP4 to GND. It must not beep to the resistor next to it.', SEG),
+    ('3. 5 V, last:', 'only the joint that worked in the earlier bench run. Not sure which one it was? Then stop here.', PWR),
+    ('4. Read it:', 'run  tools/heater.py scan  with the panel lit, then again with it off.', SEG),
+    ('5. Look only at the line "tap 3 GP4".', 'It should clearly differ between lit and off. Ignore all other lines.', SEG),
+    ('Bench only, heater unplugged.', 'Stay with it while it has power. Anything warm or smelling: pull the USB at once.', PWR)):
+    d.text((40, y), head, font=F(38), fill=col)
+    d.text((40 + d.textlength(head, font=F(38)) + 16, y), text, font=F(38, False), fill='white'); y += 62
+s = s.crop((0, 0, W, int(y + 25)))
+s.save(ref + 'first_test.png'); print('first_test.png', s.size)

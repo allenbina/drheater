@@ -23,7 +23,15 @@ Once they are wired together, USB goes into the NodeMCU only.
   [power board ground points](docs/reference/power_board_probe_points.png)
 - [Archive](docs/ARCHIVE.md): old board and dropped ideas, not needed
 
+## First test
+One signal wire from point 3 (the amber power LED) and one ground wire. **No 5 V until its joint is confirmed.** Steps:
+[design notes](docs/DESIGN.md#first-test-point-3).
+
+![First test: point 3 through 10k to GP4, 20k to ground, point 18 to Pico GND](docs/reference/first_test.png)
+
 ## Solder points: chip and harness
+There is no point 10 or 13.
+
 ![Numbered solder points around the chip](docs/reference/solder_guide_1_chip.png)
 
 ## Solder points: the three mode LEDs
@@ -39,9 +47,9 @@ Points 20, 21 and 22 are the three mode LEDs: AUTO, Hi and Lo. They go to the Pi
 ![Pico, resistors, button relays, mode LEDs, NodeMCU and USB power](docs/reference/full_wiring.png)
 
 ## Resistors at the Pico
-13 pairs of 10k and 20k: points 1 to 10 and 20 to 22. The relays use 4x 330 ohm.
+12 pairs of 10k and 20k: points 1 to 9 and 20 to 22. The relays use 4x 330 ohm.
 
-![Perfboard layout: 10 pairs left of the Pico, 3 pairs right](docs/reference/perfboard_layout.png)
+![Perfboard layout: 9 pairs left of the Pico, 3 pairs right](docs/reference/perfboard_layout.png)
 
 ## Installing
 Needs Python 3.12 or newer with `pip install esphome mpremote`. Do both boards **before** wiring them together.
