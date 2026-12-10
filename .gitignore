@@ -8,3 +8,5 @@ drheater[0-9]*.png
 __pycache__/
 # Dr Heater's own product photos, not ours to republish
 docs/reference/dr999_*
+secrets.yaml
+.esphome/

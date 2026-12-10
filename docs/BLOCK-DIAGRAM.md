@@ -116,7 +116,7 @@ flowchart LR
 
 ## Still unknown
 - U2 part number and pinout.
-- Which segment resistor is which segment letter (`tools/display_map.py` learns it).
+- Which segment resistor is which segment letter (`pico/display_map.py` learns it).
 - Exact labels of the leftmost segment resistor (R26 or R30) and the 102 resistor (R27 or R37).
 - Second thermistor: the reference board has an on-board bead; none found on Rev3.0.
 - CN1 pins 2-5, and whether the relay/fan lines are steady or pulsed.

@@ -1,5 +1,5 @@
 # PC simulation of display_map.py with random wiring and polarity. No hardware needed.
-# Run: python tools/test_display_map.py
+# Run: python pico/test_display_map.py
 import os, sys, random
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import display_map as d

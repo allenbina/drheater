@@ -14,8 +14,11 @@ Never connect a computer to the Pico or NodeMCU while they are wired to a plugge
 - [Design notes](docs/DESIGN.md) (solder points in section 1f)
 - [Block diagram](docs/BLOCK-DIAGRAM.md)
 - [Bench power checklist](docs/CN1-CHECKLIST.md)
-- [Pico script that reads the display](tools/display_map.py) and its
-  [PC simulation](tools/test_display_map.py)
+- [Pico script that reads the display](pico/display_map.py) and its
+  [PC simulation](pico/test_display_map.py)
+- [Pico program](pico/main.py): reads the panel, presses the buttons. Copy it and `display_map.py`
+  to the Pico. [PC simulation](pico/test_main.py)
+- [NodeMCU config](nodemcu/drheater.yaml): ESPHome, not compiled yet
 - Other pictures: [bare board photo](docs/reference/display_board_back.jpg),
   [power board ground points](docs/reference/power_board_probe_points.png)
 

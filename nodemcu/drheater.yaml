@@ -1,0 +1,134 @@
+# ESPHome config for the NodeMCU (ESP8266): the Wi-Fi bridge between the Pico and Home Assistant.
+# Wiring: docs/reference/full_wiring.png (VIN, GND, and the two below).
+# The same pins may be printed O13/O15, GPIO13/GPIO15 or D7/D8, depending on the board.
+# The line protocol is described at the top of pico/main.py.
+#
+# SETUP: copy secrets.example.yaml to secrets.yaml and fill it in. Flash over USB once, BEFORE wiring
+# the NodeMCU to the Pico. After that, update over Wi-Fi only.
+
+substitutions:
+  temp_min: "50"     # check against the knob's real limits
+  temp_max: "86"
+
+esphome:
+  name: drheater
+  friendly_name: Dr Heater
+
+esp8266:
+  board: nodemcuv2
+
+logger:
+  baud_rate: 0       # the serial port is used for the Pico; read the logs over Wi-Fi
+
+api:
+  encryption:
+    key: !secret drheater_api_key
+
+ota:
+  - platform: esphome
+    password: !secret drheater_ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+globals:
+  - id: last_seen      # millis() of the last state line from the Pico, 0 = never
+    type: uint32_t
+    initial_value: "0"
+
+uart:
+  id: pico
+  baud_rate: 115200
+  rx_pin: GPIO13       # printed O13 or D7, from Pico GP0
+  tx_pin:
+    number: GPIO15     # printed O15 or D8, to Pico GP1: must be low at boot, the board's own resistor does that
+    ignore_strapping_warning: true
+  debug:               # this is just how ESPHome hands us whole lines
+    direction: RX
+    dummy_receiver: true
+    after:
+      delimiter: "\n"
+    sequence:
+      - lambda: |-
+          std::string line(bytes.begin(), bytes.end());
+          while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+          char num[8], mode[8], pwr[8];
+          int lit;
+          if (sscanf(line.c_str(), "S d=%7s lit=%d mode=%7s pwr=%7s", num, &lit, mode, pwr) == 4) {
+            id(last_seen) = millis() | 1;
+            // "?" means the Pico does not know yet, so leave that entity alone
+            if (num[0] != '?') id(setpoint).publish_state(atoi(num));
+            if (mode[0] != '?') id(heat_mode).publish_state(mode);
+            if (pwr[0] != '?') id(power).publish_state(pwr[0] == '1');
+            id(panel_lit).publish_state(lit == 1);
+          } else if (line.size() > 2 && (line[0] == 'A' || line[0] == 'N') && line[1] == ' ') {
+            id(last_result).publish_state((line[0] == 'A' ? "done: " : "failed: ") + line.substr(2));
+          }
+
+script:
+  - id: send
+    mode: queued
+    parameters:
+      cmd: string
+    then:
+      - uart.write:
+          id: pico
+          data: !lambda |-
+            std::string s = "C " + cmd + "\n";
+            return std::vector<uint8_t>(s.begin(), s.end());
+
+switch:
+  - platform: template
+    id: power
+    name: Power
+    icon: mdi:radiator
+    restore_mode: DISABLED        # never press a button just because the NodeMCU restarted
+    turn_on_action:
+      - script.execute: { id: send, cmd: "power on" }
+    turn_off_action:
+      - script.execute: { id: send, cmd: "power off" }
+
+select:
+  - platform: template
+    id: heat_mode
+    name: Mode
+    options: [sleep, auto, high, low]     # sleep = on with no mode LED; it can be shown, not chosen
+    set_action:
+      - script.execute:
+          id: send
+          cmd: !lambda 'return "mode " + std::string(x);'
+
+number:
+  - platform: template
+    id: setpoint
+    name: Temperature
+    unit_of_measurement: "°F"
+    min_value: ${temp_min}
+    max_value: ${temp_max}
+    step: 1
+    mode: box
+    set_action:
+      - script.execute:
+          id: send
+          cmd: !lambda 'return "set " + std::to_string((int) x);'
+
+button:
+  - platform: template
+    name: Check if on             # nudges the knob: the panel lights up only if the heater is on
+    on_press:
+      - script.execute: { id: send, cmd: "check" }
+
+binary_sensor:
+  - platform: template
+    id: panel_lit
+    name: Panel lit
+  - platform: template
+    name: Pico connected
+    device_class: connectivity
+    lambda: 'return id(last_seen) != 0 && millis() - id(last_seen) < 15000;'
+
+text_sensor:
+  - platform: template
+    id: last_result
+    name: Last command

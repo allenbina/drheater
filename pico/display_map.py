@@ -10,12 +10,13 @@
 #   2 V when lit, which is too low for the Pico after a divider.
 # Power the board from a 5 V charger only with the harness off the power board and the heater unplugged.
 #
-# USE (Thonny):
+# main.py uses this file: normally just run that and type "learn" (see its header).
+# To check the wiring by hand in Thonny, display lit:
 #   >>> import display_map as d
-#   >>> d.scan()            # display lit: how fast each tap changes
+#   >>> d.scan()            # how fast each tap changes
 #   >>> cfg = d.learn()     # type each number the display shows until it is solved
 #   >>> d.watch(cfg)        # prints the number and LEDs once they settle
-#   If scan() says the window is short, pass the gap it suggests to all three.
+#   If scan() says the display scans slower than 100 Hz, raise WINDOW_MS.
 
 import time
 from array import array
@@ -34,7 +35,8 @@ DIGITS = (7, 8)              # taps 8, 9
 LED_SEL = 9                  # tap 10
 LEDS = (('auto', 10), ('high', 11), ('low', 12), ('amber', 2))   # amber shares tap 3's line
 MASK = (1 << NPINS) - 1
-N_SAMPLES = 20000            # 40 KB of RAM; the buffer is doubled briefly while it is built
+N_SAMPLES = 20000            # for scan(): 40 KB of RAM, doubled briefly while it is built
+WINDOW_MS = 50               # one reading. Must cover several full display scans.
 
 # Which segments are lit for each digit (a=top, b=top right, c=bottom right, d=bottom,
 # e=bottom left, f=top left, g=middle).
@@ -54,6 +56,35 @@ if _MP:
             buf[i] = (gpio_in[0] >> shift) & mask
             for j in range(gap):
                 pass
+
+    @micropython.viper
+    def _count(counts: ptr32, n: int, shift: int, mask: int):
+        gpio_in = ptr32(0xD0000004)
+        for i in range(n):
+            v = (gpio_in[0] >> shift) & mask
+            counts[v] = counts[v] + 1
+
+    @micropython.viper
+    def _clear(counts: ptr32, n: int):
+        for i in range(n):
+            counts[i] = 0
+
+
+_counts = None
+
+
+def measure(ms=WINDOW_MS):
+    """Watch all taps for ms. Returns {pattern: how many samples had it}."""
+    global _counts
+    if _counts is None:
+        _counts = array('I', bytes(4 << NPINS))          # 32 KB, kept for good
+        for i in range(NPINS):
+            machine.Pin(BASE_GPIO + i, machine.Pin.IN)   # no pulls: the dividers do the work
+    _clear(_counts, 1 << NPINS)
+    t0 = time.ticks_ms()
+    while time.ticks_diff(time.ticks_ms(), t0) < ms:
+        _count(_counts, 2000, BASE_GPIO, MASK)
+    return dict((m, c) for m, c in enumerate(_counts) if c)
 
 
 def capture(n=N_SAMPLES, gap=0):
@@ -178,7 +209,7 @@ def scan(n=N_SAMPLES, gap=0):
         print("window is SHORT: use gap=%d or more, e.g. d.scan(gap=%d)" % (max(1, int(gap + 5e6 / f / (dt / n) / 30)), max(1, int(gap + 5e6 / f / (dt / n) / 30))))
 
 
-def learn(n=N_SAMPLES, gap=0):
+def learn():
     """Interactive. Light the display, type the two digits you see, Enter. Repeat with
     different numbers (turn the knob) until it prints the map."""
     readings = []
@@ -189,10 +220,7 @@ def learn(n=N_SAMPLES, gap=0):
         if len(typed) != 2 or typed[0] not in STD or typed[1] not in STD:
             print("type exactly two digits, e.g. 72")
             continue
-        buf, dt = capture(n, gap)
-        hist, th = histogram(buf)
-        readings.append((typed, hist))
-        print("captured: %.1f ms window" % (dt / 1000.0))
+        readings.append((typed, measure()))
         cfg, note = solve(readings)
         if cfg:
             print(describe(cfg))
@@ -211,14 +239,13 @@ def decode(cfg, hist):
     return txt, tuple(n for n, p in LEDS if pat[p])
 
 
-def watch(cfg, n=N_SAMPLES, gap=0, settle_ms=400):
+def watch(cfg, settle_ms=400):
     """Print number and LEDs only after they stay unchanged for settle_ms. Ctrl-C to stop.
     A dark panel keeps the last value: dark does not mean off."""
     seen = published = None
     since = time.ticks_ms()
     while True:
-        hist, _ = histogram(capture(n, gap)[0])
-        v = decode(cfg, hist)
+        v = decode(cfg, measure())
         if v == ('  ', ()):
             seen = None
             continue
