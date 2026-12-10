@@ -1,13 +1,18 @@
 # display_map.py -- MicroPython for a Raspberry Pi Pico (RP2040)
 #
-# Reads the DR-999 display board's 13 tapped signals, works out which wire is which segment,
-# and turns readings into a number and LEDs (docs/DESIGN.md 4a).
+# Reads 13 signals of the DR-999 display board on GP2-GP14, works out which wire is which segment,
+# and turns readings into a number and LEDs (docs/DESIGN.md section 6).
 #
 # WIRING: see docs/reference/solder_guide_1_chip.png and solder_guide_2_knob.png.
-#   tap N (1-13) -> 10k -> GP(N+1), and 20k from that GPIO to GND. Board GND = red wire = Pico GND.
-#   Taps 1-7 segments, 8-9 digit selects, 10 LED group select, 11 AUTO, 12 Hi, 13 Lo.
-#   All taps are on the CHIP side of the board's resistors. The display side only reaches about
-#   2 V when lit, which is too low for the Pico after a divider.
+#   tap N (1-10) -> 10k -> GP(N+1), and 20k from that GPIO to GND. Board GND = red wire = Pico GND.
+#   Taps 1-7 segments, 8-9 digit selects, 10 LED group select. Traced from a photo, not metered.
+#   These taps are on the CHIP side of the board's resistors. The display side should only reach
+#   about 2 V when lit, which is too low for an on/off pin after a divider.
+#
+# OUT OF DATE: the mode LEDs. This file still looks for them on the old taps 11 AUTO, 12 Hi, 13 Lo
+# (GP12-GP14). The plan now reads them as voltages at points 20-22 (GP26-GP28), and GP12-GP14 are not
+# wired. This changes once "adc" in app.py has shown real numbers from the board.
+#
 # Power the board from a 5 V charger only with the harness off the power board and the heater unplugged.
 #
 # app.py uses this file. Its "scan", "raw" and "learn" commands are the way to check the wiring.
@@ -22,12 +27,12 @@ try:
 except ImportError:          # lets the logic be tested on a PC
     _MP = False
 
-BASE_GPIO = 2                # index 0 (tap 1) -> GP2 ... index 12 (tap 13) -> GP14
+BASE_GPIO = 2                # index 0 (tap 1) -> GP2 ... index 12 (old tap 13) -> GP14
 NPINS = 13
 SEGS = range(7)              # taps 1-7
 DIGITS = (7, 8)              # taps 8, 9
 LED_SEL = 9                  # tap 10
-LEDS = (('auto', 10), ('high', 11), ('low', 12), ('amber', 2))   # amber shares tap 3's line
+LEDS = (('auto', 10), ('high', 11), ('low', 12), ('amber', 2))   # old taps. amber shares tap 3's line
 MASK = (1 << NPINS) - 1
 N_SAMPLES = 20000            # for scan(): 40 KB of RAM, doubled briefly while it is built
 WINDOW_MS = 50               # one reading. Must cover several full display scans.

@@ -2,7 +2,8 @@
 # Run with the project's Python (.venv), which has ESPHome's and the serial libraries:
 #   python tools/heater.py ping                     any Pico command, see pico/app.py and pico/main.py
 #   python tools/heater.py "set 72" "mode high"     several in a row
-#   python tools/heater.py watch                    print everything the Pico says
+#   python tools/heater.py watch                    print everything the Pico says (over Wi-Fi, not
+#                                                   the "S ..." status lines: the NodeMCU keeps those)
 #   python tools/heater.py push                     send app.py and display_map.py, then restart the Pico
 #   --usb COM5    use the Pico's USB port          --host 192.168.x.x    if drheater.local does not resolve
 import argparse, asyncio, hashlib, os, re, sys, time

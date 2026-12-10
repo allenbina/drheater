@@ -12,3 +12,4 @@ secrets.yaml
 .esphome/
 .venv/
 firmware/
+HANDOFF.md

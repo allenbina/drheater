@@ -4,15 +4,16 @@ Home Assistant mod for the Dr Heater DR-999 infrared space heater. A Raspberry P
 front panel (2-digit display and LEDs) and presses its buttons through MOSFET relays. A NodeMCU
 (ESP8266) connects it to Wi-Fi.
 
-**Status: work in progress. The Pico and NodeMCU work together on the bench, but nothing has been
-soldered to or run on a heater yet.** The solder points
-were traced from a photo of one unit (display board PH-896A Rev3.0). Other revisions differ. Check
-every point with a meter.
+**Status: work in progress. Nothing has been read from or pressed on the display board yet.** The Pico
+and NodeMCU work together on the bench, without the heater. Most solder points were traced from a photo
+of one unit (display board PH-896A Rev3.0) and not metered, except the ground point. Other
+revisions differ. Do the [meter checks](docs/DESIGN.md#4-meter-checks) before soldering.
 
 **Danger: the heater's low-voltage electronics are not isolated from mains.** Work with it unplugged.
 Never connect a computer to the Pico or NodeMCU while they are wired to a plugged-in heater.
+Once they are wired together, USB goes into the NodeMCU only.
 
-- [Design notes](docs/DESIGN.md) (solder points in section 1f)
+- [Design notes](docs/DESIGN.md) (solder points, wiring, meter checks, open questions)
 - [Block diagram](docs/BLOCK-DIAGRAM.md)
 - [Bench power checklist](docs/CN1-CHECKLIST.md)
 - Pico: [loader](pico/main.py), [heater program](pico/app.py), [display reader](pico/display_map.py)
@@ -20,12 +21,27 @@ Never connect a computer to the Pico or NodeMCU while they are wired to a plugge
 - PC: [heater.py](tools/heater.py) drives the heater and updates the Pico over Wi-Fi
 - Other pictures: [bare board photo](docs/reference/display_board_back.jpg),
   [power board ground points](docs/reference/power_board_probe_points.png)
+- [Archive](docs/ARCHIVE.md): old board and dropped ideas, not needed
 
 ## Solder points: chip and harness
 ![Numbered solder points around the chip](docs/reference/solder_guide_1_chip.png)
 
-## Solder points: buttons and knob
-![Numbered solder points at the buttons and knob](docs/reference/solder_guide_2_knob.png)
+## Solder points: the three mode LEDs
+Points 20, 21 and 22 are the three mode LEDs: AUTO, Hi and Lo. They go to the Pico's GP26, GP27 and GP28,
+**not** to GP20, GP21 and GP22. Solder only to the lower row.
+
+![The six LED joints enlarged, points 20 to 22 marked](docs/reference/solder_guide_3_leds.png)
+
+## Solder points: buttons, mode LEDs and knob
+![Numbered solder points at the buttons, mode LEDs and knob](docs/reference/solder_guide_2_knob.png)
+
+## Full wiring
+![Pico, resistors, button relays, mode LEDs, NodeMCU and USB power](docs/reference/full_wiring.png)
+
+## Resistors at the Pico
+13 pairs of 10k and 20k: points 1 to 10 and 20 to 22. The relays use 4x 330 ohm.
+
+![Perfboard layout: 10 pairs left of the Pico, 3 pairs right](docs/reference/perfboard_layout.png)
 
 ## Installing
 Needs Python 3.12 or newer with `pip install esphome mpremote`. Do both boards **before** wiring them together.
@@ -39,11 +55,5 @@ Needs Python 3.12 or newer with `pip install esphome mpremote`. Do both boards *
    `esphome run` for the NodeMCU, `tools/heater.py push` for the Pico.
 
 Tests, no hardware needed: run the three `pico/test_*.py` files.
-
-## Full wiring
-![Pico, resistors, button relays, NodeMCU and USB power](docs/reference/full_wiring.png)
-
-## Resistors at the Pico
-![Perfboard layout with one shared ground rail](docs/reference/perfboard_layout.png)
 
 Not affiliated with Dr Heater / Dr Infrared.

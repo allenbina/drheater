@@ -1,6 +1,7 @@
 # PC simulation of app.py: a fake heater on a fake clock, driven through the real command code.
 # Run: python pico/test_app.py      No hardware needed.
 # The heater's true reactions are unknown, so this tries every combination of plausible ones.
+# It assumes the old LED taps 11-13, like display_map.py. A pass says nothing about the real board.
 import itertools, json, os, sys, tempfile, types
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import time
@@ -51,7 +52,22 @@ class Link:
 history, slowest = set(), 0
 
 
-sys.modules['machine'] = types.SimpleNamespace(Pin=Pin)
+class ADC:
+    """Plays back made-up voltages, over and over. 30 reads take 1 ms."""
+    volts, reads = {}, 0
+
+    def __init__(self, gp):
+        self.levels, self.i = ADC.volts[gp], 0
+
+    def read_u16(self):
+        ADC.reads += 1
+        if ADC.reads % 30 == 0:
+            now[0] += 1
+        self.i += 1
+        return int(self.levels[self.i % len(self.levels)] * 65535 / 3.3)
+
+
+sys.modules['machine'] = types.SimpleNamespace(Pin=Pin, ADC=ADC)
 import display_map as d
 import app
 
@@ -208,6 +224,17 @@ for n, gp in enumerate((16, 17, 18, 19), 1):
     ok(hits == [(gp, 1), (gp, 0)], 'relay %d' % n)
 del sim.edge
 ok(cmd(h, 'raw') == 'A raw' and any(len(x.split()[1]) == 13 for x in h.link.out if x[0] == 'I'), 'raw')
+# adc: a scanned lit LED, a line that never moves, and one that is high but not lit
+ADC.volts = {26: [1.3, 0, 0, 0], 27: [0], 28: [3.3, 3.3, 3.3, 0]}
+slow, slowest, h.link.fed = slowest, 0, now[0]
+ok(cmd(h, 'adc') == 'A adc', 'adc')
+ok([x for x in h.link.out if x[:7] == 'I point'] == [
+    'I point 20 AUTO GP26: min 0.00 V, max 1.30 V, low 75%, middle 25%, high 0%',
+    'I point 21 Hi GP27: min 0.00 V, max 0.00 V, low 100%, middle 0%, high 0%',
+    'I point 22 Lo GP28: min 0.00 V, max 3.30 V, low 25%, middle 0%, high 75%'], 'adc numbers')
+ok(0 < slowest < 100, 'adc feeds the watchdog all the time')
+slowest = max(slow, slowest)
+ok(cmd(h, 'adc 3') == 'N adc 3 unknown command', 'adc takes no number')
 h2 = app.Heater(Link())
 idle(h2, 1000)
 ok(h2.mapped and h2.number == sim.temp, 'the map survives a restart')
